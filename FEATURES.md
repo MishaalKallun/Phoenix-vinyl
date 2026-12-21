@@ -57,7 +57,7 @@ The whole screen becomes the device, with controls that appear on a tap:
 
 Made for riding with the phone on a handlebar stand, with gloves on:
 
-- **Full screen and landscape**, screen kept on. Music and big round buttons on the left, a **racing-game minimap** on the right.
+- **Full screen and landscape**, screen kept on. The song on the left with its cover in your chosen look (sleeve and record, jewel case, tape...), a **racing-game minimap** on the right with the next turn and your speed under it, and a clock and battery at the top. No buttons to aim for: **tap anywhere to play or pause**.
 - **Swipe sideways** for the next or previous song, **up and down for volume**. That's the app's own volume, so Android's "too loud" warning never pops up.
 - **Hold a finger still for 2 seconds** to talk. A ring fills around your finger, the helmet headset beeps, and the reply is spoken back. Say "play …", "shuffle playlist …", "play album …", "play liked songs", "pause", "next", "louder", "what's playing", "navigate to …" or "end navigation" (also "cancel the route", "finish", "I've arrived").
 - **GPS minimap** in a dark style that turns with you and zooms out at speed, with your speed, the route in blue, the next turn and spoken turn directions. It works out a new route if you leave it.

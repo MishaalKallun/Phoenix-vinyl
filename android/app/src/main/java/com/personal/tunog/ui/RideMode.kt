@@ -86,6 +86,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.material.icons.rounded.BatteryFull
+import androidx.compose.material.icons.rounded.BatteryAlert
+import androidx.compose.material.icons.rounded.Headset
+import androidx.compose.material.icons.rounded.Speed
+import com.personal.tunog.ui.theme.LocalLook
+import com.personal.tunog.ui.theme.PlayerStyle
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
@@ -212,6 +226,8 @@ fun RideMode(p: PlayerUi, onExit: () -> Unit) {
     var volumeShown by remember { mutableStateOf(false) }
     var holdAt by remember { mutableStateOf<Offset?>(null) }
     var mapOpen by remember { mutableStateOf(false) }
+    val noTap = remember { mutableStateMapOf<String, Rect>() }
+    var tapAt by remember { mutableLongStateOf(0L) }
 
     fun talk() {
         if (!micOk) { ride.toast("Microphone permission is off"); ask.launch(arrayOf(Manifest.permission.RECORD_AUDIO)); return }
@@ -231,22 +247,41 @@ fun RideMode(p: PlayerUi, onExit: () -> Unit) {
                 onVolumeEnd = { volumeShown = false },
                 onHolding = { holdAt = it },
                 onHold = { talk() },
+                // a tap anywhere (but on the map or Exit) plays or pauses: there are no buttons to aim for
+                onTap = { at ->
+                    if (noTap.values.none { it.contains(at) }) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        p.toggle()
+                        tapAt = System.currentTimeMillis()
+                    }
+                },
             )
     ) {
-        Row(Modifier.fillMaxSize().padding(start = 64.dp, end = 20.dp, top = 16.dp, bottom = 16.dp)) {
-            MusicSide(p, ride, onTalk = { talk() }, modifier = Modifier.weight(1.15f).fillMaxHeight())
-            Spacer(Modifier.width(16.dp))
-            MapSide(ride, locOk, onOpen = { mapOpen = true }, modifier = Modifier.weight(0.85f).fillMaxHeight())
+        // placed in fractions of the screen, as in the mockup, so wide phones and the M500 look alike:
+        // volume panel at ~2%, music from ~10% to ~58%, map from ~62% with the turn panel under it
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val w = maxWidth
+            val h = maxHeight
+            VolumePanel(
+                volume, volumeShown,
+                Modifier.padding(start = w * 0.022f, top = h * 0.05f, bottom = h * 0.06f).width(w * 0.054f).fillMaxHeight(),
+            )
+            MusicSide(
+                p, ride, h,
+                onExit = onExit,
+                exitModifier = Modifier.onGloballyPositioned { noTap["exit"] = it.boundsInRoot() },
+                modifier = Modifier.padding(start = w * 0.10f, top = h * 0.05f, bottom = h * 0.06f).width(w * 0.48f).fillMaxHeight(),
+            )
+            MapSide(
+                ride, locOk, h,
+                onOpen = { mapOpen = true },
+                mapModifier = Modifier.onGloballyPositioned { noTap["map"] = it.boundsInRoot() },
+                modifier = Modifier.align(Alignment.TopEnd).padding(end = w * 0.03f).width(w * 0.35f).fillMaxHeight(),
+            )
         }
 
-        // volume on the left edge; brighter while it's being changed
-        VolumeBar(volume, volumeShown, Modifier.align(Alignment.CenterStart).padding(start = 18.dp).fillMaxHeight(0.7f))
-
-        // leave driving mode
-        Box(
-            Modifier.align(Alignment.TopStart).padding(8.dp).size(48.dp).clip(CircleShape).clickable(onClick = onExit),
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.Close, "Leave driving mode", tint = Soft) }
+        // a big play / pause sign for a moment after a tap, so you know it took
+        TapFlash(tapAt, p.isPlaying, Modifier.align(Alignment.Center))
 
         HoldRing(holdAt)
 
@@ -279,6 +314,8 @@ private class RideState(val app: TunogApp, val voice: RideVoice, val scope: Coro
 
     /** "Listening", "Thinking", or what was heard. */
     var heard by mutableStateOf<String?>(null)
+    /** The last command heard, shown under the cover. */
+    var lastHeard by mutableStateOf<String?>(null)
     var listening by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var message by mutableStateOf<String?>(null)
@@ -368,6 +405,7 @@ private class RideState(val app: TunogApp, val voice: RideVoice, val scope: Coro
                 "Sorry, I didn't catch that"
             } else {
                 heard = alts.first()
+                lastHeard = alts.first()
                 when (val cmd = RideCommands.parse(alts)) {
                     RideCommand.Pause -> { resume = false; "Paused" }
                     RideCommand.Resume -> { resume = true; null }
@@ -452,6 +490,7 @@ private fun Modifier.rideGestures(
     onVolumeEnd: () -> Unit,
     onHolding: (Offset?) -> Unit,
     onHold: () -> Unit,
+    onTap: (Offset) -> Unit,
 ): Modifier = if (!enabled) this else pointerInput(Unit) {
     val slop = 28.dp.toPx()
     val swipe = 90.dp.toPx()
@@ -479,7 +518,7 @@ private fun Modifier.rideGestures(
         }
         onHolding(null)
         when (outcome) {
-            0 -> Unit
+            0 -> onTap(start)
             null -> {
                 onHold()
                 // swallow the rest of the touch so the button underneath doesn't click too
@@ -531,72 +570,6 @@ private fun HoldRing(at: Offset?) {
 
 // ------------------------------------------------------------------ music side
 
-@Composable
-private fun MusicSide(p: PlayerUi, ride: RideState, onTalk: () -> Unit, modifier: Modifier) {
-    val md = p.item?.mediaMetadata
-    var position by remember { mutableLongStateOf(0L) }
-    var duration by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(p.controller) {
-        while (true) {
-            position = p.controller.currentPosition
-            duration = p.controller.duration.coerceAtLeast(0L)
-            delay(500)
-        }
-    }
-    BoxWithConstraints(modifier) {
-    // the cover grows with the screen: about half its height, so the left side isn't mostly empty
-    val cover = (maxHeight * 0.5f).coerceIn(120.dp, 240.dp)
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-            Box(
-                Modifier.size(cover).clip(RoundedCornerShape(12.dp)).background(Panel),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (md?.artworkUri != null) AsyncImage(md.artworkUri, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                else Icon(Icons.Rounded.PlayArrow, null, tint = Soft, modifier = Modifier.size(40.dp))
-            }
-            Column(Modifier.padding(start = 18.dp).weight(1f)) {
-                Text(
-                    if (p.item == null) "Hold the screen and say what to play" else p.titleText,
-                    color = Bright, fontSize = 30.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
-                if (p.item != null) Text(p.subtitleText, color = Soft, fontSize = 20.sp, modifier = Modifier.padding(top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!p.isRadio && duration > 0) {
-                    Box(Modifier.padding(top = 18.dp).fillMaxWidth().height(6.dp).clip(CircleShape).background(Line)) {
-                        Box(Modifier.fillMaxWidth((position.toFloat() / duration).coerceIn(0f, 1f)).fillMaxHeight().background(Accent))
-                    }
-                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(durationLabelOf(position), color = Soft, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                        Text(durationLabelOf(duration), color = Soft, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                    }
-                }
-            }
-        }
-
-        // the last thing said, for a few seconds
-        val msg = ride.message
-        var showMsg by remember { mutableStateOf(false) }
-        LaunchedEffect(ride.messageAt) { if (msg != null) { showMsg = true; delay(4000); showMsg = false } }
-        Box(Modifier.height(36.dp)) {
-            if (showMsg && msg != null) {
-                Text(
-                    msg ?: "", color = Bright, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.background(Panel, CircleShape).padding(horizontal = 14.dp, vertical = 7.dp),
-                )
-            }
-        }
-
-        // big round buttons, easy to hit with gloves
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            RoundButton(Icons.Rounded.Mic, "Voice command", 68, Panel, if (ride.listening) Accent else Color(0xFF8FB0FF), border = Accent, onClick = onTalk)
-            RoundButton(Icons.Rounded.SkipPrevious, "Previous", 64, Color.Transparent, Bright, border = Line) { p.controller.seekToPrevious() }
-            RoundButton(if (p.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play or pause", 84, Accent, Ink) { p.toggle() }
-            RoundButton(Icons.Rounded.SkipNext, "Next", 64, Color.Transparent, Bright, border = Line) { p.controller.seekToNext() }
-        }
-    }
-    }
-}
-
 private fun durationLabelOf(ms: Long) = com.personal.tunog.library.durationLabel(ms)
 
 @Composable
@@ -607,17 +580,6 @@ private fun RoundButton(icon: ImageVector, label: String, size: Int, fill: Color
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, label, tint = tint, modifier = Modifier.size((size * 0.45f).dp)) }
-}
-
-@Composable
-private fun VolumeBar(volume: Float, active: Boolean, modifier: Modifier) {
-    Column(modifier.width(30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(Icons.Rounded.VolumeUp, null, tint = Soft, modifier = Modifier.size(18.dp))
-        Box(Modifier.padding(vertical = 6.dp).weight(1f).width(if (active) 12.dp else 8.dp).clip(CircleShape).background(Line), contentAlignment = Alignment.BottomCenter) {
-            Box(Modifier.fillMaxWidth().fillMaxHeight(volume).background(if (active) Accent else Bright))
-        }
-        Text("${(volume * 100).roundToInt()}", color = if (active) Bright else Soft, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-    }
 }
 
 /** "Listening…" with the words as they come in. */
@@ -640,42 +602,6 @@ private fun RideBanner(ride: RideState, modifier: Modifier) {
 }
 
 // ------------------------------------------------------------------ map side
-
-@Composable
-private fun MapSide(ride: RideState, locOk: Boolean, onOpen: () -> Unit, modifier: Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val d = minOf(maxWidth, maxHeight)
-            Box(Modifier.size(d).clip(CircleShape).border(3.dp, Line, CircleShape).clickable(onClick = onOpen), contentAlignment = Alignment.Center) {
-                if (locOk && ride.here != null) {
-                    RideMapView(ride, interactive = false, Modifier.fillMaxSize())
-                    PlayerArrow(0f, Modifier.size(30.dp))
-                } else {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize().background(Color(0xFF141821)).padding(24.dp), verticalArrangement = Arrangement.Center) {
-                        Icon(Icons.Rounded.MyLocation, null, tint = Soft)
-                        Text(if (locOk) "Finding GPS…" else "Location is off", color = Soft, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
-                    }
-                }
-                Text("N", color = Soft, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp)
-                    .rotate(if (ride.route != null || ride.speedKmh > 5) -ride.bearing else 0f))
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-            val r = ride.route
-            val t = r?.turns?.getOrNull(ride.turn)
-            if (t != null) {
-                Row(Modifier.background(Accent, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(turnIcon(t), null, tint = Ink, modifier = Modifier.size(36.dp))
-                    Text(RideRoute.shortDistance(ride.toTurn), color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
-                }
-                Text(t.road.ifBlank { t.spoken() }, color = Bright, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp).widthIn(max = 180.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Text("${ride.speedKmh.roundToInt()}", color = Bright, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-            Text(" km/h", color = Soft, fontSize = 13.sp)
-        }
-    }
-}
 
 private fun turnIcon(t: Turn): ImageVector = when {
     t.type == "arrive" -> Icons.Rounded.Flag
@@ -889,5 +815,250 @@ private fun FullMap(ride: RideState, onTalk: () -> Unit, onClose: () -> Unit) {
             Text("© OpenStreetMap contributors", color = Soft, fontSize = 10.sp)
         }
         RideBanner(ride, Modifier.align(Alignment.TopCenter).padding(top = 80.dp))
+    }
+}
+
+// ------------------------------------------------------------------ the screen, after the mockup
+
+/** The volume in its own tall panel on the left; brighter while it's being changed. */
+@Composable
+private fun VolumePanel(volume: Float, active: Boolean, modifier: Modifier) {
+    Column(
+        modifier.background(Panel.copy(alpha = 0.55f), RoundedCornerShape(16.dp)).border(1.dp, Line, RoundedCornerShape(16.dp))
+            .padding(vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(Icons.Rounded.VolumeUp, null, tint = Soft, modifier = Modifier.size(22.dp))
+        Box(
+            Modifier.padding(vertical = 12.dp).weight(1f).width(if (active) 14.dp else 10.dp).clip(CircleShape).background(Line),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Box(
+                Modifier.fillMaxWidth().fillMaxHeight(volume)
+                    .background(Brush.verticalGradient(listOf(Bright, Accent)), CircleShape),
+            )
+        }
+        Text("${(volume * 100).roundToInt()}", color = if (active) Bright else Soft, fontSize = 15.sp, fontFamily = FontFamily.Monospace)
+    }
+}
+
+/** A rounded outlined chip: Exit, the clock, what was heard. */
+@Composable
+private fun Chip(modifier: Modifier = Modifier, fill: Color = Panel.copy(alpha = 0.6f), content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier.background(fill, RoundedCornerShape(12.dp)).border(1.dp, Line, RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+/** Exit and the status pill on top, the song in the middle, what was said under it. No buttons: tap, swipe, hold. */
+@Composable
+private fun MusicSide(p: PlayerUi, ride: RideState, h: Dp, onExit: () -> Unit, exitModifier: Modifier, modifier: Modifier) {
+    val md = p.item?.mediaMetadata
+    var position by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(p.controller) {
+        while (true) {
+            position = p.controller.currentPosition
+            duration = p.controller.duration.coerceAtLeast(0L)
+            delay(500)
+        }
+    }
+    BoxWithConstraints(modifier) {
+        val width = maxWidth
+        Column(Modifier.fillMaxSize()) {
+            // Exit on the left, time / battery / headset on the right
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Chip(exitModifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onExit)) {
+                    Icon(Icons.Rounded.Close, null, tint = Bright, modifier = Modifier.size(20.dp))
+                    Text("Exit", color = Bright, fontSize = 17.sp, modifier = Modifier.padding(start = 6.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                StatusPill(ride)
+            }
+            Spacer(Modifier.weight(1f))
+
+            // the cover in the chosen style, then the song
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RideCover(md?.artworkUri, p.isPlaying, p.titleText, p.subtitleText, maxHeight = h * 0.46f, maxWidth = width * 0.56f)
+                Column(Modifier.padding(start = 22.dp).weight(1f)) {
+                    Text(
+                        if (p.item == null) "Hold the screen and say what to play" else p.titleText,
+                        color = Bright, fontSize = (h.value * 0.068f).sp, lineHeight = (h.value * 0.078f).sp,
+                        fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (p.item != null) Text(
+                        p.subtitleText, color = Soft, fontSize = (h.value * 0.045f).sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp),
+                    )
+                    if (!p.isRadio && duration > 0) {
+                        val f = (position.toFloat() / duration).coerceIn(0f, 1f)
+                        BoxWithConstraints(Modifier.padding(top = 22.dp).fillMaxWidth().height(16.dp), contentAlignment = Alignment.CenterStart) {
+                            Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Line))
+                            Box(Modifier.fillMaxWidth(f).height(6.dp).clip(CircleShape).background(Accent))
+                            Box(Modifier.offset(x = (maxWidth - 16.dp) * f).size(16.dp).background(Accent, CircleShape))
+                        }
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(durationLabelOf(position), color = Soft, fontSize = 15.sp)
+                            Text(durationLabelOf(duration), color = Soft, fontSize = 15.sp)
+                        }
+                    }
+                }
+            }
+
+            // the last thing said back for a few seconds, otherwise the last command heard
+            val msg = ride.message
+            var showMsg by remember { mutableStateOf(false) }
+            LaunchedEffect(ride.messageAt) { if (msg != null) { showMsg = true; delay(4000); showMsg = false } }
+            val line = when {
+                showMsg && msg != null -> msg
+                ride.lastHeard != null -> "“${ride.lastHeard}”"
+                else -> "Hold the screen to speak"
+            }
+            Chip(Modifier.padding(top = h * 0.045f)) {
+                Icon(Icons.Rounded.Mic, null, tint = Accent, modifier = Modifier.size(20.dp))
+                Text(line, color = Bright, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+            }
+            Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+/** The cover the way the chosen look shows albums: sleeve and record, jewel case, tape... */
+@Composable
+private fun RideCover(art: Any?, playing: Boolean, title: String, subtitle: String, maxHeight: Dp, maxWidth: Dp) {
+    val style = LocalLook.current.style
+    // how wide each look is for its height
+    val aspect = when (style) {
+        PlayerStyle.Vinyl, PlayerStyle.CD -> 1f / 0.74f
+        PlayerStyle.Cassette -> 1.58f
+        PlayerStyle.Retro -> 0.8f
+        PlayerStyle.Modern -> 1f
+    }
+    val w = minOf(maxHeight * aspect, maxWidth)
+    val hgt = w / aspect
+    Box(Modifier.width(w).height(hgt), contentAlignment = Alignment.CenterStart) {
+        when (style) {
+            PlayerStyle.Vinyl -> SleeveWithRecord(art, playing, Modifier.width(w))
+            PlayerStyle.CD -> JewelCaseWithDisc(art, playing, Modifier.width(w))
+            PlayerStyle.Cassette -> Cassette(art, title, subtitle, if (playing) 0.5f else 0.15f, playing, Modifier.width(w))
+            PlayerStyle.Retro -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                RetroHero(art, title, subtitle, Modifier.width(hgt * 0.72f))
+            }
+            PlayerStyle.Modern -> ModernCover(art, playing, Modifier.size(hgt))
+        }
+    }
+}
+
+/** Time, battery and whether the helmet headset is there (the phone's own bars are hidden). */
+@Composable
+private fun StatusPill(ride: RideState) {
+    val context = LocalContext.current
+    var now by remember { mutableStateOf("") }
+    var battery by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(Unit) {
+        val fmt = android.text.format.DateFormat.getTimeFormat(context)
+        val bm = context.getSystemService(android.os.BatteryManager::class.java)
+        while (true) {
+            now = fmt.format(java.util.Date())
+            battery = bm?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+            delay(15_000)
+        }
+    }
+    Chip {
+        Text(now, color = Bright, fontSize = 17.sp)
+        if (battery >= 0) {
+            Icon(
+                if (battery > 20) Icons.Rounded.BatteryFull else Icons.Rounded.BatteryAlert, null,
+                tint = if (battery > 20) Soft else Color(0xFFFF8A80),
+                modifier = Modifier.padding(start = 12.dp).size(20.dp).rotate(90f),
+            )
+            Text("$battery%", color = Soft, fontSize = 15.sp, modifier = Modifier.padding(start = 2.dp))
+        }
+        Icon(
+            if (ride.voice.headset) Icons.Rounded.Headset else Icons.Rounded.Mic, null,
+            tint = if (ride.listening) Accent else Soft, modifier = Modifier.padding(start = 12.dp).size(20.dp),
+        )
+    }
+}
+
+/** The round minimap with an "N"-style notch (the way you're heading), and the turn / speed panel under it. */
+@Composable
+private fun MapSide(ride: RideState, locOk: Boolean, h: Dp, onOpen: () -> Unit, mapModifier: Modifier, modifier: Modifier) {
+    BoxWithConstraints(modifier) {
+        val d = minOf(maxWidth * 0.92f, h * 0.70f)
+        Box(Modifier.align(Alignment.TopCenter).padding(top = h * 0.065f).size(d)) {
+            Box(
+                mapModifier.fillMaxSize().clip(CircleShape).border(4.dp, Line, CircleShape).clickable(onClick = onOpen),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (locOk && ride.here != null) {
+                    RideMapView(ride, interactive = false, Modifier.fillMaxSize())
+                    PlayerArrow(0f, Modifier.size(d * 0.11f))
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxSize().background(Color(0xFF141821)).padding(24.dp),
+                    ) {
+                        Icon(Icons.Rounded.MyLocation, null, tint = Soft)
+                        Text(if (locOk) "Finding GPS…" else "Location is off", color = Soft, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+            }
+            // the notch: north when the map is north-up, else the way you're heading
+            val heading = ride.route != null || ride.speedKmh > 5
+            Box(
+                Modifier.align(Alignment.TopCenter).offset(y = (-4).dp).size(width = 46.dp, height = 34.dp)
+                    .background(Ink, RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(if (heading) compass(ride.bearing) else "N", color = Bright, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        // the turn and your speed, in a panel standing on the bottom edge
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Panel.copy(alpha = 0.7f), RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                .border(1.dp, Line, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val t = ride.route?.turns?.getOrNull(ride.turn)
+            if (t != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.background(Accent, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(turnIcon(t), null, tint = Bright, modifier = Modifier.size(26.dp))
+                        Text(RideRoute.shortDistance(ride.toTurn), color = Bright, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
+                    }
+                    Text(
+                        t.spoken(), color = Bright, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 12.dp),
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = if (t != null) 4.dp else 0.dp)) {
+                Icon(Icons.Rounded.Speed, null, tint = Soft, modifier = Modifier.size(24.dp))
+                Text("${ride.speedKmh.roundToInt()}", color = Bright, fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+                Text(" km/h", color = Soft, fontSize = 17.sp)
+            }
+        }
+    }
+}
+
+private fun compass(bearing: Float): String =
+    listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")[(((bearing % 360 + 360) % 360 + 22.5f) / 45f).toInt() % 8]
+
+/** The play or pause sign, big, for a moment after a tap. */
+@Composable
+private fun TapFlash(at: Long, playing: Boolean, modifier: Modifier) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(at) { if (at > 0) { shown = true; delay(700); shown = false } }
+    AnimatedVisibility(shown, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
+        Box(Modifier.size(120.dp).background(Ink.copy(alpha = 0.75f), CircleShape).border(2.dp, Accent, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(if (playing) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, null, tint = Bright, modifier = Modifier.size(64.dp))
+        }
     }
 }
