@@ -26,7 +26,7 @@ android {
     defaultConfig {
         applicationId = "com.personal.tunog"
         minSdk = 31
-        targetSdk = 34
+        targetSdk = 35
         versionCode = buildNumber
         versionName = "0.$buildNumber"
         buildConfigField("String", "GOOGLE_CLIENT_ID", "\"${localProps.getProperty("google.clientId", "")}\"")
