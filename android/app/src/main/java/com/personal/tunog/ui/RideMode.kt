@@ -131,7 +131,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.tilesource.XYTileSource
+
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
@@ -699,19 +699,32 @@ private fun PlayerArrow(degrees: Float, modifier: Modifier) {
     }
 }
 
-private val CartoDark = XYTileSource(
-    "CartoDark", 3, 19, 256, ".png",
-    arrayOf(
-        "https://a.basemaps.cartocdn.com/dark_all/",
-        "https://b.basemaps.cartocdn.com/dark_all/",
-        "https://c.basemaps.cartocdn.com/dark_all/",
-        "https://d.basemaps.cartocdn.com/dark_all/",
-    ),
-    "© OpenStreetMap contributors © CARTO",
-)
+/**
+ * OpenStreetMap's own map, turned dark: the colours are inverted and then turned half-way
+ * round the colour wheel, so roads go dark grey but water stays blue and parks green.
+ */
+private val NightMap: android.graphics.ColorFilter = run {
+    val invert = android.graphics.ColorMatrix(floatArrayOf(
+        -1f, 0f, 0f, 0f, 255f,
+        0f, -1f, 0f, 0f, 255f,
+        0f, 0f, -1f, 0f, 255f,
+        0f, 0f, 0f, 1f, 0f,
+    ))
+    val hue180 = android.graphics.ColorMatrix(floatArrayOf(
+        -0.574f, 1.430f, 0.144f, 0f, 0f,
+        0.426f, 0.430f, 0.144f, 0f, 0f,
+        0.426f, 1.430f, -0.856f, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f,
+    ))
+    val dim = android.graphics.ColorMatrix().apply { setScale(0.85f, 0.85f, 0.9f, 1f) }
+    val m = android.graphics.ColorMatrix(dim)
+    m.preConcat(hue180)
+    m.preConcat(invert)
+    android.graphics.ColorMatrixColorFilter(m)
+}
 
 /**
- * The map: dark OpenStreetMap tiles with the route in blue. The minimap ([interactive] off)
+ * The map: OpenStreetMap, darkened, with the route in blue. The minimap ([interactive] off)
  * follows you heading-up and zooms out as you speed up; the full map can be dragged and
  * pinched, north up, until "follow me" is pressed.
  */
@@ -720,12 +733,13 @@ private fun RideMapView(ride: RideState, interactive: Boolean, modifier: Modifie
     val context = LocalContext.current
     val map = remember {
         Configuration.getInstance().apply {
-            userAgentValue = "PhoenixVinyl/0.1"
+            userAgentValue = "PhoenixVinyl/0.1 (personal music player; github.com/MishaalKallun/Phoenix-vinyl)"
             osmdroidBasePath = File(context.cacheDir, "osmdroid")
             osmdroidTileCache = File(context.cacheDir, "osmdroid/tiles")
         }
         MapView(context).apply {
-            setTileSource(CartoDark)
+            setTileSource(org.osmdroid.tileprovider.tilesource.TileSourceFactory.MAPNIK)
+            overlayManager.tilesOverlay.setColorFilter(NightMap)
             setMultiTouchControls(interactive)
             isClickable = interactive
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
@@ -868,7 +882,7 @@ private fun FullMap(ride: RideState, onTalk: () -> Unit, onClose: () -> Unit) {
         Column(Modifier.align(Alignment.BottomEnd).padding(12.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!follow) RoundButton(Icons.Rounded.MyLocation, "Follow me", 56, Panel, Bright, border = Line) { follow = true }
             RoundButton(Icons.Rounded.Mic, "Voice command", 68, Panel, if (ride.listening) Accent else Color(0xFF8FB0FF), border = Accent, onClick = onTalk)
-            Text("© OpenStreetMap contributors © CARTO", color = Soft, fontSize = 10.sp)
+            Text("© OpenStreetMap contributors", color = Soft, fontSize = 10.sp)
         }
         RideBanner(ride, Modifier.align(Alignment.TopCenter).padding(top = 80.dp))
     }

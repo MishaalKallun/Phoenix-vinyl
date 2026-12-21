@@ -97,6 +97,6 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
-    // Driving mode's map (OpenStreetMap data, CARTO dark tiles)
+    // Driving mode's map (OpenStreetMap, darkened in the app)
     implementation("org.osmdroid:osmdroid-android:6.1.20")
 }

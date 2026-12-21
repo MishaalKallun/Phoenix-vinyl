@@ -92,7 +92,7 @@ One for each style, in the font you pick. Modern gets frosted glass tinted by th
 
 ## Built with
 
-Kotlin · Jetpack Compose · Media3 (ExoPlayer) · Coil · the Google Drive API · NewPipe Extractor · LRCLIB · Radio Browser · ListenBrainz · osmdroid with OpenStreetMap, CARTO, Nominatim and OSRM
+Kotlin · Jetpack Compose · Media3 (ExoPlayer) · Coil · the Google Drive API · NewPipe Extractor · LRCLIB · Radio Browser · ListenBrainz · osmdroid with OpenStreetMap, Nominatim and OSRM
 
 The app's source code is in [`android/`](android). Building it needs your own Google OAuth client in `local.properties` (`google.clientId`, `google.clientSecret`); `publish.ps1` makes a new release, which installed copies pick up on their own.
 
