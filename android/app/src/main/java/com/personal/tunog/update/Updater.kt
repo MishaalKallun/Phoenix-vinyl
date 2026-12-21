@@ -110,7 +110,9 @@ object Updater {
             if (!verify(c, part, build)) { part.delete(); return "Build $build didn't pass the check, so it wasn't installed" }
             part.renameTo(target)
         }
-        _state.value = _state.value.copy(ready = build)
+        // a prompt still waiting for an older build must not install that one instead
+        if (_state.value.ready != build) confirm = null
+        _state.value = _state.value.copy(ready = build, needsTap = if (confirm == null) false else _state.value.needsTap)
         return "Build $build is ready; it installs when the app is closed and nothing is playing"
     }
 
