@@ -376,7 +376,7 @@ private class RideState(val app: TunogApp, val voice: RideVoice, val scope: Coro
                     RideCommand.Louder -> { app.rideVolume.value = (app.rideVolume.value + 0.15f).coerceAtMost(1f); "Volume ${(app.rideVolume.value * 100).roundToInt()}" }
                     RideCommand.Quieter -> { app.rideVolume.value = (app.rideVolume.value - 0.15f).coerceAtLeast(0.05f); "Volume ${(app.rideVolume.value * 100).roundToInt()}" }
                     RideCommand.WhatsPlaying -> if (p.item == null) "Nothing is playing" else "This is ${p.titleText} by ${p.subtitleText}"
-                    RideCommand.StopRoute -> { startRoute(null); "Navigation stopped" }
+                    RideCommand.StopRoute -> if (route == null) "There's no route to stop" else { startRoute(null); "Navigation ended" }
                     is RideCommand.Navigate -> {
                         val found = runCatching { RideRoute.search(cmd.place, here) }.getOrNull()
                         when {
@@ -543,10 +543,13 @@ private fun MusicSide(p: PlayerUi, ride: RideState, onTalk: () -> Unit, modifier
             delay(500)
         }
     }
-    Column(modifier, verticalArrangement = Arrangement.SpaceBetween) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 36.dp)) {
+    BoxWithConstraints(modifier) {
+    // the cover grows with the screen: about half its height, so the left side isn't mostly empty
+    val cover = (maxHeight * 0.5f).coerceIn(120.dp, 240.dp)
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
             Box(
-                Modifier.size(132.dp).clip(RoundedCornerShape(12.dp)).background(Panel),
+                Modifier.size(cover).clip(RoundedCornerShape(12.dp)).background(Panel),
                 contentAlignment = Alignment.Center,
             ) {
                 if (md?.artworkUri != null) AsyncImage(md.artworkUri, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -555,11 +558,11 @@ private fun MusicSide(p: PlayerUi, ride: RideState, onTalk: () -> Unit, modifier
             Column(Modifier.padding(start = 18.dp).weight(1f)) {
                 Text(
                     if (p.item == null) "Hold the screen and say what to play" else p.titleText,
-                    color = Bright, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    color = Bright, fontSize = 30.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                if (p.item != null) Text(p.subtitleText, color = Soft, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (p.item != null) Text(p.subtitleText, color = Soft, fontSize = 20.sp, modifier = Modifier.padding(top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!p.isRadio && duration > 0) {
-                    Box(Modifier.padding(top = 14.dp).fillMaxWidth().height(5.dp).clip(CircleShape).background(Line)) {
+                    Box(Modifier.padding(top = 18.dp).fillMaxWidth().height(6.dp).clip(CircleShape).background(Line)) {
                         Box(Modifier.fillMaxWidth((position.toFloat() / duration).coerceIn(0f, 1f)).fillMaxHeight().background(Accent))
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -577,7 +580,7 @@ private fun MusicSide(p: PlayerUi, ride: RideState, onTalk: () -> Unit, modifier
         Box(Modifier.height(36.dp)) {
             if (showMsg && msg != null) {
                 Text(
-                    msg ?: "", color = Bright, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    msg ?: "", color = Bright, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.background(Panel, CircleShape).padding(horizontal = 14.dp, vertical = 7.dp),
                 )
             }
@@ -590,6 +593,7 @@ private fun MusicSide(p: PlayerUi, ride: RideState, onTalk: () -> Unit, modifier
             RoundButton(if (p.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play or pause", 84, Accent, Ink) { p.toggle() }
             RoundButton(Icons.Rounded.SkipNext, "Next", 64, Color.Transparent, Bright, border = Line) { p.controller.seekToNext() }
         }
+    }
     }
 }
 
@@ -660,11 +664,11 @@ private fun MapSide(ride: RideState, locOk: Boolean, onOpen: () -> Unit, modifie
             val r = ride.route
             val t = r?.turns?.getOrNull(ride.turn)
             if (t != null) {
-                Row(Modifier.background(Accent, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(turnIcon(t), null, tint = Ink, modifier = Modifier.size(26.dp))
-                    Text(RideRoute.shortDistance(ride.toTurn), color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
+                Row(Modifier.background(Accent, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(turnIcon(t), null, tint = Ink, modifier = Modifier.size(36.dp))
+                    Text(RideRoute.shortDistance(ride.toTurn), color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
                 }
-                Text(t.road.ifBlank { t.spoken() }, color = Soft, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp).widthIn(max = 160.dp))
+                Text(t.road.ifBlank { t.spoken() }, color = Bright, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp).widthIn(max = 180.dp))
             }
             Spacer(Modifier.width(14.dp))
             Text("${ride.speedKmh.roundToInt()}", color = Bright, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)

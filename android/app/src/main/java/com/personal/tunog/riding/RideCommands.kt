@@ -35,12 +35,23 @@ object RideCommands {
     private val navWords = listOf("navigate to", "take me to", "directions to", "drive to", "ride to", "route to", "go to", "navigate")
     private val stopRoute = listOf("stop navigation", "cancel navigation", "end navigation", "stop the route", "cancel route", "cancel the route", "end route", "stop route", "stop navigating")
 
+    private val routeWords = listOf("navigation", "navigating", "route", "directions", "guidance", "gps")
+    private val endWords = listOf("stop", "cancel", "end", "finish", "quit", "exit", "clear", "close", "done", "turn off", "remove", "forget")
+
+    /** "finish the navigation", "I'm done with the route", "turn off directions"... */
+    private fun isStopRoute(s: String): Boolean {
+        val words = " $s "
+        return routeWords.any { words.contains(" $it ") } &&
+            endWords.any { words.contains(" $it ") }
+    }
+
     /** Works out the command from what was heard (the recogniser's best guess first). */
     fun parse(heard: List<String>): RideCommand {
         val first = norm(heard.firstOrNull() ?: return RideCommand.Unknown(""))
         val s = first.removePrefix("hey ").removePrefix("ok ").removePrefix("please ").trim()
         when {
-            stopRoute.any { s.startsWith(it) } -> return RideCommand.StopRoute
+            stopRoute.any { s.startsWith(it) } || isStopRoute(s) ||
+                s in setOf("end", "finish", "finished", "arrived", "i m here", "im here", "we re here", "i ve arrived", "i have arrived", "we ve arrived") -> return RideCommand.StopRoute
             s in setOf("pause", "stop", "stop the music", "stop music", "pause music", "pause the music", "be quiet", "silence") -> return RideCommand.Pause
             s in setOf("play", "resume", "continue", "keep playing", "unpause", "play music", "resume music") -> return RideCommand.Resume
             s in setOf("next", "skip", "next song", "skip song", "skip this", "skip this song", "next track") -> return RideCommand.Next

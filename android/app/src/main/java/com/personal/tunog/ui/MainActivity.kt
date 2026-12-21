@@ -119,7 +119,7 @@ class MainActivity : ComponentActivity() {
                 if (update.needsTap) androidx.compose.material3.AlertDialog(
                     onDismissRequest = {},
                     title = { Text("Update ready") },
-                    text = { Text("Build ${update.ready ?: ""} of Phoenix Vinyl is downloaded. Android asks once before the app may update itself; later updates install on their own when the app is closed and nothing is playing.") },
+                    text = { Text("Build ${update.ready ?: ""} of Phoenix Vinyl is downloaded. This phone asks you before the app may update itself. Tap Install; your music, library and settings stay as they are.") },
                     confirmButton = { androidx.compose.material3.TextButton(onClick = { com.personal.tunog.update.Updater.confirm(this@MainActivity) }) { Text("Install") } },
                 )
             }

@@ -59,7 +59,7 @@ Made for riding with the phone on a handlebar stand, with gloves on:
 
 - **Full screen and landscape**, screen kept on. Music and big round buttons on the left, a **racing-game minimap** on the right.
 - **Swipe sideways** for the next or previous song, **up and down for volume**. That's the app's own volume, so Android's "too loud" warning never pops up.
-- **Hold a finger still for 2 seconds** to talk. A ring fills around your finger, the helmet headset beeps, and the reply is spoken back. Say "play …", "shuffle playlist …", "play album …", "play liked songs", "pause", "next", "louder", "what's playing" or "navigate to …".
+- **Hold a finger still for 2 seconds** to talk. A ring fills around your finger, the helmet headset beeps, and the reply is spoken back. Say "play …", "shuffle playlist …", "play album …", "play liked songs", "pause", "next", "louder", "what's playing", "navigate to …" or "end navigation" (also "cancel the route", "finish", "I've arrived").
 - **GPS minimap** in a dark style that turns with you and zooms out at speed, with your speed, the route in blue, the next turn and spoken turn directions. It works out a new route if you leave it.
 - **Tap the map** to open it full screen, look around or type a destination. Typing only works while stopped.
 
@@ -159,4 +159,4 @@ Tuned to run smoothly on low-end music players such as the HiBy M500: costly dra
 
 ## Updates
 
-- **Updates itself** from the project's GitHub releases. It looks every few hours, downloads in the background, checks that the download really is Phoenix Vinyl, and installs it when the app is closed and nothing is playing. The first update asks once; after that, updates are silent.
+- **Updates itself** from the project's GitHub releases. It looks every few hours, downloads in the background, checks that the download really is Phoenix Vinyl, and installs it when the app is closed and nothing is playing. On most phones the first update asks once and later ones are silent; some phones (Xiaomi's HyperOS) ask every time, so the app shows an "Update ready" dialog with one Install button.
