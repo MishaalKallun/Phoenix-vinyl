@@ -1,0 +1,7 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="72dp" android:height="72dp" android:viewportWidth="72" android:viewportHeight="72">
+    <!-- a little desktop-player LCD with spectrum bars -->
+    <path android:fillColor="#FF3A404C" android:pathData="M4,12h64v48h-64z" />
+    <path android:fillColor="#FF050906" android:pathData="M8,16h56v40h-56z" />
+    <path android:fillColor="#FF7CFF4F" android:pathData="M12,44h6v8h-6zM20,36h6v16h-6zM28,28h6v24h-6zM36,40h6v12h-6zM44,32h6v20h-6zM52,46h6v6h-6z" />
+    <path android:fillColor="#FFFFD23D" android:pathData="M28,24h6v3h-6zM44,28h6v3h-6z" />
+</vector>

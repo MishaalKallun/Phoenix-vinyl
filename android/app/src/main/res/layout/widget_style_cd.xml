@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- CD style: the cover in a jewel case with the disc sliding out behind it, square silver keys. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_cd_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="12dp">
+
+    <FrameLayout
+        android:layout_width="92dp"
+        android:layout_height="72dp">
+
+        <ImageView
+            android:layout_width="66dp"
+            android:layout_height="66dp"
+            android:layout_gravity="end|center_vertical"
+            android:contentDescription="@null"
+            android:src="@drawable/widget_cd" />
+
+        <ImageView
+            android:id="@+id/widget_art"
+            android:layout_width="68dp"
+            android:layout_height="68dp"
+            android:layout_gravity="start|center_vertical"
+            android:background="@drawable/widget_cd_case"
+            android:clipToOutline="true"
+            android:contentDescription="@null"
+            android:padding="2dp"
+            android:scaleType="centerCrop" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/widget_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Phoenix Vinyl"
+            android:textColor="#FFE7ECF3"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_artist"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Tap to open"
+            android:textColor="#FF93A0B3"
+            android:textSize="12sp" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/widget_prev"
+                android:layout_width="40dp"
+                android:layout_height="36dp"
+                android:background="@drawable/widget_cd_key"
+                android:contentDescription="Previous"
+                android:src="@drawable/widget_ic_prev"
+                android:tint="#FFE7ECF3" />
+
+            <ImageButton
+                android:id="@+id/widget_play"
+                android:layout_width="52dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/widget_cd_key_main"
+                android:contentDescription="Play or pause"
+                android:src="@drawable/widget_ic_play"
+                android:tint="#FF0D1015" />
+
+            <ImageButton
+                android:id="@+id/widget_next"
+                android:layout_width="40dp"
+                android:layout_height="36dp"
+                android:background="@drawable/widget_cd_key"
+                android:contentDescription="Next"
+                android:src="@drawable/widget_ic_next"
+                android:tint="#FFE7ECF3" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

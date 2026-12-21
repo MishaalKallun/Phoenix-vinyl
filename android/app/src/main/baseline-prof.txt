@@ -1,0 +1,3 @@
+# Precompile all of Phoenix Vinyl's own code (it's small); library profiles come with the libraries.
+HSPLcom/personal/tunog/**->**(**)**
+Lcom/personal/tunog/**;

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modern style's widget art when a song has no cover: a rounded tile with a music note. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <path
+        android:fillColor="#26262B"
+        android:pathData="M20,4h56a16,16 0,0 1,16 16v56a16,16 0,0 1,-16 16h-56a16,16 0,0 1,-16 -16v-56a16,16 0,0 1,16 -16z" />
+    <path
+        android:fillColor="#F4F4F5"
+        android:pathData="M58,26v30.5a10,10 0,1 1,-6 -9.2V34h-16v-8z" />
+</vector>

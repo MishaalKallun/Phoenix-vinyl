@@ -18,6 +18,8 @@
 - ✨ **For you** mixes, song radio, smart playlists and a year-in-review.
 - ▶️ **YouTube** songs and music videos, and 📻 **internet radio** on a wooden tabletop set.
 - 📴 **Offline** — a play cache plus albums and playlists saved for good.
+- 🏍️ **Driving mode** for riding: big controls, swipes for songs and volume, a racing-game GPS minimap with turn directions, and voice commands through the helmet headset.
+- 🔄 **Updates itself** from this repository's releases, quietly, when nothing is playing.
 
 The full list is in **[FEATURES.md](FEATURES.md)**.
 
@@ -90,6 +92,8 @@ One for each style, in the font you pick. Modern gets frosted glass tinted by th
 
 ## Built with
 
-Kotlin · Jetpack Compose · Media3 (ExoPlayer) · Coil · the Google Drive API · NewPipe Extractor · LRCLIB · Radio Browser · ListenBrainz
+Kotlin · Jetpack Compose · Media3 (ExoPlayer) · Coil · the Google Drive API · NewPipe Extractor · LRCLIB · Radio Browser · ListenBrainz · osmdroid with OpenStreetMap, CARTO, Nominatim and OSRM
+
+The app's source code is in [`android/`](android). Building it needs your own Google OAuth client in `local.properties` (`google.clientId`, `google.clientSecret`); `publish.ps1` makes a new release, which installed copies pick up on their own.
 
 Tuned to run smoothly on low-end music players such as the HiBy M500 (screenshots above are from one).

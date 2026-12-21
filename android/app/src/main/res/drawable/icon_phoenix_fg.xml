@@ -1,0 +1,7 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- a phoenix rising from a record: wings of flame over a vinyl -->
+    <path android:fillColor="#FF0E0D0C" android:pathData="M54,70m-18,0a18,6 0,1 1,36 0a18,6 0,1 1,-36 0" />
+    <path android:fillColor="#FFFF5A1F" android:pathData="M54,30 C60,40 74,38 84,30 C80,44 70,52 58,56 L54,66 L50,56 C38,52 28,44 24,30 C34,38 48,40 54,30z" />
+    <path android:fillColor="#FFFFB020" android:pathData="M54,38 C58,45 66,46 72,42 C68,50 62,53 57,55 L54,61 L51,55 C46,53 40,50 36,42 C42,46 50,45 54,38z" />
+    <path android:fillColor="#FFFFE38A" android:pathData="M54,24 C57,28 57,33 54,36 C51,33 51,28 54,24z" />
+</vector>
