@@ -176,7 +176,7 @@ fun RideMode(p: PlayerUi, onExit: () -> Unit) {
         bars?.hide(WindowInsetsCompat.Type.systemBars())
         view.keepScreenOn = true
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        app.rideVolume.value = app.prefs.rideVolume
+        app.rideVolume.value = app.prefs.rideVolume.coerceAtLeast(0.3f) // never start silent
         onDispose {
             window?.appBars()
             view.keepScreenOn = false
@@ -418,13 +418,17 @@ private fun FollowLocation(ride: RideState) {
     DisposableEffect(Unit) {
         val lm = context.getSystemService(LocationManager::class.java)
         val listener = LocationListener { ride.onLocation(it) }
+        // a recent position to start from (the freshest any source has), so the map shows at once
         runCatching {
-            (lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER))?.let(ride::onLocation)
+            listOf(LocationManager.GPS_PROVIDER, LocationManager.FUSED_PROVIDER, LocationManager.NETWORK_PROVIDER)
+                .mapNotNull { p -> runCatching { lm.getLastKnownLocation(p) }.getOrNull() }
+                .filter { System.currentTimeMillis() - it.time < 60 * 60_000L }
+                .maxByOrNull { it.time }?.let(ride::onLocation)
         }
+        // GPS for riding; Wi-Fi/network positions until GPS has a fix (indoors, at the start)
         runCatching { lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper()) }
-        runCatching {
-            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER))
-                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000L, 0f, listener, Looper.getMainLooper())
+        for (p in listOf(LocationManager.FUSED_PROVIDER, LocationManager.NETWORK_PROVIDER)) runCatching {
+            if (p in lm.allProviders && lm.isProviderEnabled(p)) lm.requestLocationUpdates(p, 3000L, 0f, listener, Looper.getMainLooper())
         }
         onDispose { lm.removeUpdates(listener) }
     }
@@ -454,6 +458,9 @@ private fun Modifier.rideGestures(
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val start = down.position
+        // swipes from the very top or bottom edge bring back Android's bars: not ours
+        val edge = 40.dp.toPx()
+        if (start.y < edge || start.y > size.height - edge) return@awaitEachGesture
         onHolding(start)
         // 0 = let go (a tap), 1 = sideways, 2 = up/down; null = held for the whole 2 s
         val outcome = withTimeoutOrNull(HOLD_MS) {
