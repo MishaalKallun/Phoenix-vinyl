@@ -144,7 +144,8 @@ class MainActivity : ComponentActivity() {
             }
         }, ContextCompat.getMainExecutor(this))
         // a newer build on GitHub? (looked for every few hours, downloaded in the background)
-        app.appScope.launch { com.personal.tunog.update.Updater.check(this@MainActivity) }
+        com.personal.tunog.update.Updater.foreground = true
+        app.appScope.launch { com.personal.tunog.update.Updater.check(applicationContext) }
     }
 
     /** After a restart the player is empty: put back the last queue, paused where it was. */
@@ -162,6 +163,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         // the app was closed with nothing playing: a good moment to put in a waiting update
         val playing = player.value?.controller?.isPlaying == true
+        if (!isChangingConfigurations) com.personal.tunog.update.Updater.foreground = false
         if (!playing && !isChangingConfigurations && !app.riding.value) {
             val u = com.personal.tunog.update.Updater
             if (u.state.value.ready != null && !u.state.value.needsTap) u.install(this)

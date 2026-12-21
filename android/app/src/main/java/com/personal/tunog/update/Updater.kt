@@ -63,6 +63,17 @@ object Updater {
         val msg = runCatching { withContext(Dispatchers.IO) { fetch(c) } }.getOrElse { "Couldn't check for updates: ${it.message ?: it.javaClass.simpleName}" }
         p.edit().putLong("update_checked", System.currentTimeMillis()).apply()
         _state.value = _state.value.copy(checking = false, message = msg)
+        // the app was closed while it downloaded: install now if nothing is playing
+        if (_state.value.ready != null) installIfIdle(c.applicationContext)
+    }
+
+    /** Is the app on screen? (Set by the main screen.) */
+    @Volatile var foreground = false
+
+    /** Installs the waiting update if the app isn't on screen and no music is playing. */
+    suspend fun installIfIdle(c: Context) = withContext(Dispatchers.Main) {
+        val s = _state.value
+        if (s.ready != null && !s.needsTap && !foreground && com.personal.tunog.playback.Widget.player?.isPlaying != true) install(c)
     }
 
     private fun get(url: String): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
