@@ -7,6 +7,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -42,11 +43,75 @@ data class Turn(val at: LatLon, val type: String, val modifier: String, val road
         }
     }
 
+    /** For the big turn card, where the arrow already shows which way: the road, or the exit to take. */
+    fun short(): String {
+        val out = if ((type.startsWith("roundabout") || type == "rotary") && exit > 0) "Exit $exit" else ""
+        return listOf(out, road).filter { it.isNotBlank() }.joinToString(", ").ifEmpty { spoken() }
+    }
+
     private fun side() = if ("left" in modifier) "left" else if ("right" in modifier) "right" else "straight"
     private fun ordinal(n: Int) = when (n) { 1 -> "first"; 2 -> "second"; 3 -> "third"; 4 -> "fourth"; 5 -> "fifth"; else -> "${n}th" }
 }
 
-class Route(val to: Place, val path: List<LatLon>, val turns: List<Turn>, val meters: Double, val seconds: Double)
+class Route(val to: Place, val path: List<LatLon>, val turns: List<Turn>, val meters: Double, val seconds: Double) {
+    /** How far along the way each point of [path] is, in metres. */
+    private val along = DoubleArray(path.size).also { a -> for (i in 1 until path.size) a[i] = a[i - 1] + RideRoute.distance(path[i - 1], path[i]) }
+
+    /** The whole way, measured along [path]. */
+    val length: Double = along.lastOrNull() ?: 0.0
+
+    /** How far along the way each turn is. The turns are in order, so each is looked for after the last. */
+    val turnAt: DoubleArray = DoubleArray(turns.size).also { at ->
+        var from = 0
+        for ((n, t) in turns.withIndex()) {
+            if (path.isEmpty()) break
+            var best = from
+            var bestD = Double.MAX_VALUE
+            for (i in from until path.size) {
+                val d = RideRoute.distance(path[i], t.at)
+                if (d < bestD) { bestD = d; best = i }
+                if (d < 1) break // the way goes through its turns, so this is it
+            }
+            from = best
+            at[n] = along[best]
+        }
+    }
+
+    /** Where you are on the way: [along] it in metres, how far [off] it, and the nearest point [on] it (after path point [index]). */
+    class Spot(val along: Double, val off: Double, val on: LatLon, val index: Int)
+
+    /**
+     * The nearest place on the way to [p]. Where the way passes the same spot twice, the one
+     * that carries on from [last] (metres along) wins.
+     */
+    fun spot(p: LatLon, last: Double?): Spot? {
+        if (path.size < 2) return null
+        val k = cos(Math.toRadians(p.lat)) * 111_320
+        var best: Spot? = null
+        var bestCost = Double.MAX_VALUE
+        for (i in 0 until path.size - 1) {
+            val a = path[i]; val b = path[i + 1]
+            // flat projection in metres around p; fine over a few hundred metres
+            val ax = (a.lon - p.lon) * k; val ay = (a.lat - p.lat) * 110_540
+            val dx = (b.lon - a.lon) * k; val dy = (b.lat - a.lat) * 110_540
+            val len = dx * dx + dy * dy
+            val t = if (len == 0.0) 0.0 else (-(ax * dx + ay * dy) / len).coerceIn(0.0, 1.0)
+            val x = ax + t * dx; val y = ay + t * dy
+            val off = sqrt(x * x + y * y)
+            if (off >= bestCost) continue
+            val at = along[i] + (along[i + 1] - along[i]) * t
+            val cost = off + if (last == null) 0.0 else abs(at - last) * 0.05
+            if (cost < bestCost) {
+                bestCost = cost
+                best = Spot(at, off, LatLon(a.lat + (b.lat - a.lat) * t, a.lon + (b.lon - a.lon) * t), i)
+            }
+        }
+        return best
+    }
+
+    /** What's left of the way from [s], for drawing. */
+    fun ahead(s: Spot): List<LatLon> = ArrayList<LatLon>(path.size - s.index).apply { add(s.on); addAll(path.subList(s.index + 1, path.size)) }
+}
 
 /**
  * Finding places and routes, from OpenStreetMap's free services: Nominatim to look up a place
@@ -119,25 +184,6 @@ object RideRoute {
         return 2 * r * atan2(sqrt(h), sqrt(1 - h))
     }
 
-    /** Metres from [p] to the nearest point of [path]. */
-    fun offPath(p: LatLon, path: List<LatLon>): Double {
-        if (path.size < 2) return path.firstOrNull()?.let { distance(p, it) } ?: Double.MAX_VALUE
-        val k = cos(Math.toRadians(p.lat))
-        var best = Double.MAX_VALUE
-        for (i in 0 until path.size - 1) {
-            val a = path[i]; val b = path[i + 1]
-            // flat projection in metres around p; fine over a few hundred metres
-            val ax = (a.lon - p.lon) * k * 111_320; val ay = (a.lat - p.lat) * 110_540
-            val bx = (b.lon - p.lon) * k * 111_320; val by = (b.lat - p.lat) * 110_540
-            val dx = bx - ax; val dy = by - ay
-            val len = dx * dx + dy * dy
-            val t = if (len == 0.0) 0.0 else (-(ax * dx + ay * dy) / len).coerceIn(0.0, 1.0)
-            val x = ax + t * dx; val y = ay + t * dy
-            best = minOf(best, sqrt(x * x + y * y))
-        }
-        return best
-    }
-
     /** "300 metres", "1.2 kilometres", for speaking. */
     fun spokenDistance(m: Double): String = when {
         m < 1000 -> "${((m / 50).roundToInt() * 50).coerceAtLeast(50)} metres"
@@ -150,8 +196,14 @@ object RideRoute {
         else -> String.format(java.util.Locale.US, "%.1f km", m / 1000)
     }
 
+    /** "9 min", "1 h 20 min", for the screen. */
+    fun shortTime(seconds: Double): String {
+        val min = (seconds / 60).roundToInt().coerceAtLeast(1)
+        return if (min < 60) "$min min" else "${min / 60} h ${min % 60} min"
+    }
+
     fun spokenTime(seconds: Double): String {
         val min = (seconds / 60).roundToInt().coerceAtLeast(1)
-        return if (min < 60) "$min minutes" else "${min / 60} hours ${min % 60} minutes"
+        return if (min == 1) "1 minute" else if (min < 60) "$min minutes" else "${min / 60} hour${if (min < 120) "" else "s"} ${min % 60} minutes"
     }
 }

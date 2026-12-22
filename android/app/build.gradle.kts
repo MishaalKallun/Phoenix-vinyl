@@ -29,6 +29,9 @@ android {
         targetSdk = 35
         versionCode = buildNumber
         versionName = "0.$buildNumber"
+        // the map's native code, for real phones and players only: the other kinds are for
+        // emulators and would make the app a good deal bigger
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         buildConfigField("String", "GOOGLE_CLIENT_ID", "\"${localProps.getProperty("google.clientId", "")}\"")
         buildConfigField("String", "GOOGLE_CLIENT_SECRET", "\"${localProps.getProperty("google.clientSecret", "")}\"")
     }
@@ -97,6 +100,7 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
-    // Driving mode's map (OpenStreetMap, darkened in the app)
-    implementation("org.osmdroid:osmdroid-android:6.1.20")
+    // Driving mode's map. The newest one that this project's Kotlin (2.0) can read: 13.1 and
+    // later are made with Kotlin 2.3.
+    implementation("org.maplibre.gl:android-sdk:11.13.5")
 }

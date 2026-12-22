@@ -53,15 +53,18 @@ class RideVoice(context: Context) {
 
     /**
      * Listens for one command. Returns what was heard (best guesses first), or null when
-     * nothing was understood. [onPartial] gets the words as they're recognised.
+     * nothing was understood. [onReady] is called when it's time to speak (the headset's link
+     * is open and it has beeped), [onPartial] gets the words as they're recognised, and
+     * [onLevel] how loud you are, 0 to 1.
      */
-    suspend fun listen(onPartial: (String) -> Unit): List<String>? = withContext(Dispatchers.Main) {
+    suspend fun listen(onReady: () -> Unit, onLevel: (Float) -> Unit, onPartial: (String) -> Unit): List<String>? = withContext(Dispatchers.Main) {
         val sco = useHeadsetMic()
         try {
             if (sco) delay(900) // the headset's call link takes a moment to open
             beep(sco)
             delay(220)
-            recognise(onPartial)
+            onReady()
+            recognise(onLevel, onPartial)
         } finally {
             if (sco) releaseHeadsetMic()
         }
@@ -87,7 +90,7 @@ class RideVoice(context: Context) {
         tone.release()
     }
 
-    private suspend fun recognise(onPartial: (String) -> Unit): List<String>? = withTimeoutOrNull(15_000) {
+    private suspend fun recognise(onLevel: (Float) -> Unit, onPartial: (String) -> Unit): List<String>? = withTimeoutOrNull(15_000) {
         suspendCancellableCoroutine { cont ->
             val sr = SpeechRecognizer.createSpeechRecognizer(ctx)
             fun finish(r: List<String>?) {
@@ -102,7 +105,7 @@ class RideVoice(context: Context) {
                 override fun onError(error: Int) = finish(null)
                 override fun onReadyForSpeech(params: Bundle?) {}
                 override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onRmsChanged(rmsdB: Float) = onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) // about -2 to 10
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}

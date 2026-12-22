@@ -57,10 +57,10 @@ The whole screen becomes the device, with controls that appear on a tap:
 
 Made for riding with the phone on a handlebar stand, with gloves on:
 
-- **Full screen and landscape**, screen kept on. The song on the left with its cover in your chosen look (sleeve and record, jewel case, tape...), a **racing-game minimap** on the right with the next turn and your speed under it, and a clock and battery at the top. No buttons to aim for: **tap anywhere to play or pause**.
-- **Swipe sideways** for the next or previous song, **up and down for volume**. That's the app's own volume, so Android's "too loud" warning never pops up.
+- **Full screen and landscape**, screen kept on. The song on the left with its cover in your chosen look (sleeve and record, jewel case, tape...), a **racing-game minimap** on the right with your speed as a ring around it, and a clock and battery at the top. With a route, the **next turn** takes the biggest spot and fills with blue as it comes closer. No buttons to aim for: **tap anywhere to play or pause**.
+- **Swipe sideways** for the next or previous song, which follows your finger, and **up and down for volume**, shown large while you change it. That's the app's own volume, so Android's "too loud" warning never pops up.
 - **Hold a finger still for 2 seconds** to talk. A ring fills around your finger, the helmet headset beeps, and the reply is spoken back. Say "play …", "shuffle playlist …", "play album …", "play liked songs", "pause", "next", "louder", "what's playing", "navigate to …" or "end navigation" (also "cancel the route", "finish", "I've arrived").
-- **GPS minimap** in a dark style that turns with you and zooms out at speed, with your speed, the route in blue, the next turn and spoken turn directions. It works out a new route if you leave it.
+- **GPS minimap** in a dark style that glides and turns with you and zooms out gradually at speed, with street names that stay upright, the route in blue and spoken turn directions. It works out a new route if you leave it.
 - **Tap the map** to open it full screen, look around or type a destination. Typing only works while stopped.
 
 ## Playback
