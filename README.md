@@ -16,7 +16,7 @@
 - 🎚️ **10-band equalizer**, headphone crossfeed and automatic volume levelling (ReplayGain or learned loudness).
 - 🎤 **Synced lyrics** with romaji for Japanese songs — even as subtitles in full-screen mode.
 - ✨ **For you** mixes, song radio, smart playlists and a year-in-review.
-- ▶️ **YouTube** songs and music videos, and 📻 **internet radio** on a wooden tabletop set.
+- ▶️ **YouTube** songs and music videos with sharp covers, and 📻 **internet radio** on a wooden tabletop set.
 - 📴 **Offline** — a play cache plus albums and playlists saved for good.
 - 🏍️ **Driving mode** for motorbikes and cars: big controls, swipes for songs and volume, a racing-game GPS minimap with turn directions on roads your vehicle is allowed on, routes you can record and follow again, and voice commands through your headset.
 - 🔄 **Updates itself** from this repository's releases, quietly, when nothing is playing.
@@ -63,6 +63,21 @@ Big rounded covers with a soft glow in their own colours.
 | Library | Now Playing | Full screen |
 |:-:|:-:|:-:|
 | ![Modern library](screens/modern-library.png) | ![Modern Now Playing](screens/modern-nowplaying.png) | ![Modern full screen](screens/modern-immersion.png) |
+
+---
+
+## Driving mode
+
+For motorbikes and cars, with the phone on a stand. Swipe for songs and volume, tap to pause, and hold anywhere for two seconds to speak. The ring around the map is your speed, and the next turn fills with blue as it comes closer.
+
+![Driving mode with a route](screens/driving-route.png)
+
+| Full-screen map | Your vehicle |
+|:-:|:-:|
+| ![The route on the full-screen map, with the song on a card](screens/driving-map.png) | ![Choosing a motorbike or a car](screens/driving-vehicle.png) |
+| Look around, search for a place, or record your own route | Directions keep to the roads it's allowed on |
+
+<sub>Pictures taken with a simulated drive. Map © OpenStreetMap contributors, OpenMapTiles and OpenFreeMap; routes by FOSSGIS. There is no live traffic; always follow the road signs.</sub>
 
 ---
 

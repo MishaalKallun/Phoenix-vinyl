@@ -37,7 +37,8 @@ Each style also has its own library look, colours, fonts, home-screen widget and
 
 ## Now Playing
 
-- Swipe the record, disc or tape left or right to skip.
+- Swipe the record, disc or tape left or right to skip; the next song slides in from the right, the one before from the left.
+- Covers of the songs around the current one are loaded ahead, so they're there at once.
 - **Quality badges** — format, bit depth and sample rate; "Direct" when playback is bit-perfect; the EQ preset in use; Bluetooth codec (SBC, AAC, aptX, aptX HD, LDAC with its bitrate, LC3, Opus) or the USB DAC's name.
 - Queue, equalizer, lyrics, playback options, sleep timer with countdown, like and more, all one tap away.
 
@@ -55,16 +56,16 @@ The whole screen becomes the device, with controls that appear on a tap:
 
 ## Driving mode
 
-Made for riding with the phone on a handlebar stand, with gloves on:
+Made for the road, on a motorbike or in a car, with the phone on a stand and gloves on:
 
 - **Full screen and landscape**, screen kept on. The song on the left with its cover in your chosen look (sleeve and record, jewel case, tape...), a **racing-game minimap** on the right with your speed as a ring around it, and a clock and battery at the top. With a route, the **next turn** takes the biggest spot and fills with blue as it comes closer. No buttons to aim for: **tap anywhere to play or pause**.
 - **Swipe sideways** for the next or previous song, which follows your finger, and **up and down for volume**, shown large while you change it. That's the app's own volume, so Android's "too loud" warning never pops up.
-- **Hold a finger still for 2 seconds** to talk. A ring fills around your finger, the helmet headset beeps, and the reply is spoken back. Say "play …", "shuffle playlist …", "play album …", "play liked songs", "pause", "next", "louder", "what's playing", "navigate to …" or "end navigation" (also "cancel the route", "finish", "I've arrived").
+- **Hold a finger still for 2 seconds** to talk. A ring fills around your finger, the helmet headset beeps, and the reply is spoken back. Say "play …", "shuffle playlist …", "play album …", "play liked songs", "pause", "next", "louder", "what's playing", "navigate to …" or "end navigation" (also "cancel the route", "finish", "I've arrived"). For your own routes: "record this route", "save it as office" and "follow my office route".
 - **Your vehicle:** pick a motorbike under 400cc, a bigger one or a car, and directions keep to the roads it's allowed on.
 - **Finds music by voice** in your library first, then in your YouTube account's playlists, then on YouTube, even when the name isn't heard quite right.
-- **Your own routes:** record a ride with the red button on the full-screen map (or say "record this route"), save it, and follow it again later with spoken turns.
-- **GPS minimap** in a dark style that glides and turns with you and zooms out gradually at speed, with street names that stay upright, the route in blue and spoken turn directions. It works out a new route if you leave it.
-- **Tap the map** to open it full screen, look around or type a destination. Typing only works while stopped.
+- **Your own routes:** record a drive with the red button on the full-screen map, save it, and follow it again later with spoken turns. Handy for the way you like best, or one a friend showed you. Leave it and you're led back to it, not sent another way. Saved routes stay on your phone.
+- **GPS minimap** in a dark style that glides and turns with you and zooms out gradually at speed, with street names that stay upright, the route in blue and spoken turn directions. It works out a new route if you leave it. Weak GPS indoors is ignored, so the speed stays at 0 when you're standing still. There is no live traffic.
+- **Tap the map** to open it full screen, with the song on a small card, and look around or type a destination. Typing only works while stopped.
 
 ## Playback
 
@@ -112,6 +113,8 @@ Made for riding with the phone on a handlebar stand, with gloves on:
 - **Video mode** — switch any YouTube song between audio and its music video, up to 720p, with full-screen landscape view. EQ and levelling still apply.
 - **For you** — your mix, "Because you played…", and "More from…" your top artists.
 - **Your playlists** — sign in (read-only) to play your liked videos and playlists, or import them into your library.
+- **Sharp covers** — the largest picture YouTube has, wherever a cover is shown big.
+- **Keeps playing when the network changes** — if YouTube refuses a link, for example after going from Wi-Fi to mobile data, the app gets a new one and carries on from the same spot.
 - YouTube songs can go into your own playlists and likes.
 
 ## Internet radio
