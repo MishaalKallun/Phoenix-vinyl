@@ -103,4 +103,7 @@ dependencies {
     // Driving mode's map. The newest one that this project's Kotlin (2.0) can read: 13.1 and
     // later are made with Kotlin 2.3.
     implementation("org.maplibre.gl:android-sdk:11.13.5")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

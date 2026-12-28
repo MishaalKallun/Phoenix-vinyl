@@ -1,6 +1,7 @@
 package com.personal.tunog.playback
 
 import android.net.Uri
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
@@ -9,6 +10,7 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
+import androidx.media3.datasource.cache.ContentMetadataMutations
 import com.personal.tunog.TunogApp
 import com.personal.tunog.drive.DriveClient
 
@@ -21,6 +23,9 @@ fun cacheKeyOf(mediaId: String): String? = when {
 }
 
 val MediaItem.cacheKey: String? get() = cacheKeyOf(mediaId)
+
+/** The song's file on YouTube isn't the one the player began reading. */
+class StreamChangedException : java.io.IOException("The song changed on YouTube")
 
 /** True when the whole file is in this cache. */
 fun Cache.hasAll(key: String): Boolean {
@@ -93,6 +98,7 @@ object MediaSources {
         // Already stored in full: play it without touching the network (works offline).
         if (offlineFirst && (app.offline.cache.hasAll(key) || app.mediaCache.hasAll(key))) {
             val url = if (scheme == "gdrive") DriveClient.mediaUrl(id) else "https://offline.invalid/"
+            if (scheme == "yt" && !app.offline.cache.hasAll(key)) sameVersion(app, spec, key, app.mediaCache.version(key) ?: "unknown", app.offline.cache)
             return spec.buildUpon().setUri(Uri.parse(url)).setKey(key).build()
         }
         return when (scheme) {
@@ -106,9 +112,47 @@ object MediaSources {
                     .build()
             }
             else -> {
-                val url = runCatching { app.youtube.resolveAudio(id).url }.getOrDefault("https://offline.invalid/")
-                spec.buildUpon().setUri(Uri.parse(url)).setKey(key).build()
+                val caches = listOf<Cache>(app.offline.cache, app.mediaCache)
+                val saved = caches.firstNotNullOfOrNull { c -> c.version(key)?.takeIf { c.hasSome(key) } } ?: served[key]
+                val audio = runCatching { app.youtube.resolveAudio(id, saved) }.getOrNull()
+                    ?: return spec.buildUpon().setUri(Uri.parse("https://offline.invalid/")).setKey(key).build()
+                sameVersion(app, spec, key, audio.version, *caches.toTypedArray())
+                spec.buildUpon().setUri(Uri.parse(audio.url)).setKey(key).build()
             }
         }
+    }
+
+    /** Which version of each YouTube song was last handed to the player. */
+    private val served = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /**
+     * YouTube re-encodes its files now and then. A part saved from one version followed by the
+     * rest of another is garbage to the player, so parts of any other version are thrown away.
+     * Halfway through a song it also has to start reading afresh, which the exception brings about.
+     */
+    private fun sameVersion(app: TunogApp, spec: DataSpec, key: String, version: String, vararg caches: Cache) {
+        var changed = served[key].let { it != null && it != version }
+        for (c in caches) {
+            if (c.hasSome(key) && c.version(key) != version) { c.drop(key); changed = true }
+            c.applyContentMetadataMutations(key, ContentMetadataMutations().set(VERSION, version))
+        }
+        if (changed && spec.position > 0) throw StreamChangedException()
+        served[key] = version
+    }
+
+    /** Forgets everything saved of a song that turned out to be unreadable, so it's fetched again. */
+    fun forget(app: TunogApp, key: String) {
+        app.mediaCache.drop(key)
+        if (!app.offline.cache.hasAll(key)) app.offline.cache.drop(key)
+        if (key.startsWith("yt:")) app.youtube.invalidate(key.removePrefix("yt:"))
+    }
+
+    private const val VERSION = "tunog_version"
+    private fun Cache.version(key: String): String? = getContentMetadata(key).get(VERSION, null as String?)
+    private fun Cache.hasSome(key: String) = getCachedBytes(key, 0, C.LENGTH_UNSET.toLong()) > 0
+    private fun Cache.drop(key: String) {
+        removeResource(key)
+        // the length belonged to the old file
+        applyContentMetadataMutations(key, ContentMetadataMutations().remove(ContentMetadata.KEY_CONTENT_LENGTH).remove(VERSION))
     }
 }

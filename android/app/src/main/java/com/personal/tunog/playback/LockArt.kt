@@ -34,7 +34,7 @@ object LockArt {
     suspend fun render(app: TunogApp, artwork: android.net.Uri?): ByteArray? {
         val style = PlayerStyle.of(app.prefs.playerStyle)
         val cover = artwork?.let { uri ->
-            val r = app.imageLoader.execute(ImageRequest.Builder(app).data(uri).size(S).allowHardware(false).build())
+            val r = app.imageLoader.execute(ImageRequest.Builder(app).data(uri).size(S).allowHardware(false).memoryCachePolicy(coil.request.CachePolicy.READ_ONLY).build())
             ((r as? SuccessResult)?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
         }
         val out = Bitmap.createBitmap(S, S, Bitmap.Config.ARGB_8888)

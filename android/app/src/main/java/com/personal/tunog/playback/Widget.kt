@@ -99,7 +99,7 @@ object Widget {
         if (artUri != null && artKey != artUri) {
             // load the cover in the background, then show it
             app.appScope.launch(Dispatchers.IO) {
-                val req = ImageRequest.Builder(app).data(artUri).size(160).allowHardware(false).build()
+                val req = ImageRequest.Builder(app).data(artUri).size(160).allowHardware(false).memoryCachePolicy(coil.request.CachePolicy.READ_ONLY).build()
                 val result = app.imageLoader.execute(req) as? SuccessResult
                 art = result?.drawable?.toBitmap(160, 160)
                 frosted = art?.let { frost(it) }

@@ -277,7 +277,7 @@ fun AppTheme(look: Look, artwork: Any?, content: @Composable () -> Unit) {
 }
 
 private suspend fun dominantColor(context: Context, model: Any): Int? {
-    val request = ImageRequest.Builder(context).data(model).allowHardware(false).size(96).build()
+    val request = ImageRequest.Builder(context).data(model).allowHardware(false).size(96).memoryCachePolicy(coil.request.CachePolicy.READ_ONLY).build()
     val result = context.imageLoader.execute(request) as? SuccessResult ?: return null
     return withContext(Dispatchers.Default) {
         val bmp: Bitmap = result.drawable.toBitmap()

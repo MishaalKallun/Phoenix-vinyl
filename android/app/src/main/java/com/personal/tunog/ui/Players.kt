@@ -155,7 +155,7 @@ fun CdDisc(label: Any?, spinning: Boolean, modifier: Modifier = Modifier) {
                 Modifier.fillMaxSize().clip(CircleShape)
                     .background(Brush.radialGradient(listOf(Color(0xFFF2F5F8), Color(0xFFB9C3CE))))
             ) {
-                if (label != null) AsyncImage(label, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                if (label != null) AsyncImage(cover(label), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
             Canvas(Modifier.fillMaxSize()) {
                 val r = size.minDimension / 2
@@ -401,7 +401,7 @@ fun Cassette(
             ) {
                 if (art != null) {
                     AsyncImage(
-                        art, null, contentScale = ContentScale.Crop,
+                        cover(art), null, contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxHeight().aspectRatio(1f).clip(RoundedCornerShape(2.dp)),
                     )
                     Spacer(Modifier.width(8.dp))

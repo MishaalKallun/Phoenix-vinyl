@@ -30,7 +30,7 @@ data class Turn(val at: LatLon, val type: String, val modifier: String, val road
             "fork" -> "Keep ${side()}$onto"
             "merge" -> "Merge$onto"
             "on ramp" -> "Take the ramp$onto"
-            "off ramp" -> "Take the exit$onto"
+            "off ramp" -> if ("left" in modifier) "Take the exit on the left$onto" else "Take the exit$onto"
             "end of road" -> "At the end of the road, turn ${side()}$onto"
             "continue", "new name" -> if (modifier == "straight" || modifier.isBlank()) "Continue$onto" else "Bear ${side()}$onto"
             else -> when (modifier) {
@@ -53,9 +53,17 @@ data class Turn(val at: LatLon, val type: String, val modifier: String, val road
     private fun ordinal(n: Int) = when (n) { 1 -> "first"; 2 -> "second"; 3 -> "third"; 4 -> "fourth"; 5 -> "fifth"; else -> "${n}th" }
 }
 
-class Route(val to: Place, val path: List<LatLon>, val turns: List<Turn>, val meters: Double, val seconds: Double) {
+class Route(val to: Place, val path: List<LatLon>, val turns: List<Turn>, val meters: Double, val seconds: Double, /** Made for cars, so it may use roads a small motorbike can't. */ val forCars: Boolean = false,
+    /** The saved route this follows, and how far along that one it was [joined]. */
+    val own: SavedRoute? = null, private val joined: Double = 0.0) {
     /** How far along the way each point of [path] is, in metres. */
     private val along = DoubleArray(path.size).also { a -> for (i in 1 until path.size) a[i] = a[i - 1] + RideRoute.distance(path[i - 1], path[i]) }
+
+    /** How far along the way point [i] of [path] is. */
+    fun along(i: Int): Double = along[i]
+
+    /** How far along the saved route [own] you are, when [at] metres along this one. */
+    fun ownAlong(at: Double): Double = joined + (at - (length - ((own?.whole?.length ?: 0.0) - joined))).coerceAtLeast(0.0)
 
     /** The whole way, measured along [path]. */
     val length: Double = along.lastOrNull() ?: 0.0
@@ -115,18 +123,26 @@ class Route(val to: Place, val path: List<LatLon>, val turns: List<Turn>, val me
 
 /**
  * Finding places and routes, from OpenStreetMap's free services: Nominatim to look up a place
- * by name and OSRM to work out the way there. Only the place you ask for and your position
+ * by name and Valhalla to work out the way there, by the roads your vehicle may use: a small motorbike
+ * goes as a scooter, which keeps off the expressways, where bikes under 400cc aren't allowed. OSRM, which only knows cars, stands in when Valhalla
+ * can't be reached. Valhalla's server is run by volunteers: at most 10 requests a minute from
+ * everyone using the app, see fossgis.de/arbeitsgruppen/osm-server/nutzungsbedingungen. Only the place you ask for and your position
  * are sent, at the moment you ask; there is no live traffic.
  */
 object RideRoute {
     private const val AGENT = "PhoenixVinyl/0.1 (personal music player; driving mode)"
 
-    private fun get(url: String): String {
+    private fun get(url: String, body: String? = null): String {
         val c = URL(url).openConnection() as HttpURLConnection
         c.setRequestProperty("User-Agent", AGENT)
         c.connectTimeout = 10_000
-        c.readTimeout = 15_000
+        c.readTimeout = if (body == null) 15_000 else 40_000
         try {
+            if (body != null) {
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json")
+                c.outputStream.use { it.write(body.toByteArray()) }
+            }
             if (c.responseCode !in 200..299) throw java.io.IOException("HTTP ${c.responseCode}")
             return c.inputStream.bufferedReader().use { it.readText() }
         } finally { c.disconnect() }
@@ -149,30 +165,122 @@ object RideRoute {
         if (near == null) places else places.sortedBy { distance(near, it.at) }
     }
 
-    /** The way from [from] to [to] by road. */
-    suspend fun route(from: LatLon, to: Place): Route = withContext(Dispatchers.IO) {
-        val url = "https://router.project-osrm.org/route/v1/driving/${from.lon},${from.lat};${to.at.lon},${to.at.lat}" +
-            "?overview=full&geometries=geojson&steps=true"
-        val r = JSONObject(get(url)).getJSONArray("routes").getJSONObject(0)
-        val coords = r.getJSONObject("geometry").getJSONArray("coordinates")
-        val path = (0 until coords.length()).map { val p = coords.getJSONArray(it); LatLon(p.getDouble(1), p.getDouble(0)) }
+    /** The way from [from] to [to] by road, by roads [vehicle] may use if at all possible. */
+    suspend fun route(from: LatLon, to: Place, vehicle: Vehicle): Route = withContext(Dispatchers.IO) {
+        runCatching {
+            val ask = """{"locations":[{"lat":${from.lat},"lon":${from.lon}},{"lat":${to.at.lat},"lon":${to.at.lon}}],""" +
+                """"costing":"${vehicle.costing}","format":"osrm","shape_format":"polyline6"}"""
+            read(get("https://valhalla1.openstreetmap.de/route?json=" + URLEncoder.encode(ask, "UTF-8")), to, forCars = false)
+        }.getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            android.util.Log.w("RideRoute", "no route from Valhalla, trying OSRM: $it")
+            val url = "https://router.project-osrm.org/route/v1/driving/${from.lon},${from.lat};${to.at.lon},${to.at.lat}" +
+                "?overview=full&geometries=polyline6&steps=true"
+            read(get(url), to, forCars = vehicle == Vehicle.SmallBike)
+        }
+    }
+
+    /** A route from OSRM's kind of reply, which Valhalla can give too. */
+    internal fun read(reply: String, to: Place, forCars: Boolean): Route {
+        val r = JSONObject(reply).getJSONArray("routes").getJSONObject(0)
         val turns = ArrayList<Turn>()
-        val legs = r.getJSONArray("legs")
+        turnsOf(r.getJSONArray("legs"), turns, ArrayList(), 0.0)
+        return Route(to, decode(r.getString("geometry")), turns, r.getDouble("distance"), r.getDouble("duration"), forCars)
+    }
+
+    /**
+     * The turns of a recorded [path], found by laying it over the map's roads. The whole line is
+     * sent to Valhalla's server for this, once.
+     */
+    suspend fun turnsAlong(path: List<LatLon>, vehicle: Vehicle): List<Turn> = withContext(Dispatchers.IO) {
+        val step = path.size / 12_000 + 1 // the server takes 16,000 points
+        val line = path.filterIndexed { i, _ -> i % step == 0 || i == path.lastIndex }
+        val ask = JSONObject().put("encoded_polyline", encode(line)).put("shape_format", "polyline6")
+            .put("costing", vehicle.costing).put("shape_match", "map_snap").put("format", "osrm")
+        readMatch(get("https://valhalla1.openstreetmap.de/trace_route", ask.toString()), path)
+    }
+
+    internal fun readMatch(reply: String, path: List<LatLon>): List<Turn> {
+        val parts = JSONObject(reply).getJSONArray("matchings")
+        val turns = ArrayList<Turn>()
+        val far = ArrayList<Double>()
+        var total = 0.0
+        for (i in 0 until parts.length()) total = turnsOf(parts.getJSONObject(i).getJSONArray("legs"), turns, far, total)
+        val length = Route(Place("", "", path.last()), path, emptyList(), 0.0, 0.0).length
+        // a match of another length went along other roads: better no turns than wrong ones
+        if (total <= 0 || abs(total - length) > length * 0.2) return listOf(Turn(path.last(), "arrive", "", "", 0))
+        return ontoPath(path, turns, far.map { it * length / total })
+    }
+
+    /** Adds the turns of [legs] to [turns], and how far along each is to [far]; returns the distance after them all. */
+    private fun turnsOf(legs: JSONArray, turns: ArrayList<Turn>, far: ArrayList<Double>, start: Double): Double {
+        var at = start
         for (l in 0 until legs.length()) {
             val steps = legs.getJSONObject(l).getJSONArray("steps")
             for (s in 0 until steps.length()) {
                 val st = steps.getJSONObject(s)
                 val m = st.getJSONObject("maneuver")
                 val type = m.optString("type")
+                val here = at
+                at += st.optDouble("distance", 0.0)
                 if (type == "depart") continue
+                val road = st.optString("name").ifBlank { st.optString("ref") }.split('/', ';').let(::roadName)
+                if (type == "exit roundabout" || type == "exit rotary") {
+                    // already said on the way in; only the road it comes out on is new
+                    turns.lastOrNull()?.let { if (it.type.startsWith("roundabout") || it.type == "rotary") turns[turns.lastIndex] = it.copy(road = road) }
+                    continue
+                }
                 val loc = m.getJSONArray("location")
-                turns += Turn(
-                    LatLon(loc.getDouble(1), loc.getDouble(0)), type, m.optString("modifier"),
-                    st.optString("name").ifBlank { st.optString("ref") }, m.optInt("exit", 0),
-                )
+                turns += Turn(LatLon(loc.getDouble(1), loc.getDouble(0)), type, m.optString("modifier"), road, m.optInt("exit", 0))
+                far += here
             }
         }
-        Route(to, path, turns, r.getDouble("distance"), r.getDouble("duration"))
+        return at
+    }
+
+    /** "1/AH26/EDSA/Epifanio de los Santos Avenue": the one name of these worth saying. */
+    private fun roadName(names: List<String>): String {
+        val all = names.map { it.trim() }.filter { it.isNotEmpty() }
+        return all.firstOrNull { n -> n.none { it.isDigit() } } ?: all.lastOrNull() ?: ""
+    }
+
+    /** The opposite of [decode]. */
+    internal fun encode(path: List<LatLon>): String {
+        val out = StringBuilder()
+        fun put(v: Long) {
+            var n = if (v < 0) (v shl 1).inv() else v shl 1
+            while (n >= 0x20) { out.append((((n and 0x1f) or 0x20) + 63).toInt().toChar()); n = n shr 5 }
+            out.append((n + 63).toInt().toChar())
+        }
+        var lat = 0L
+        var lon = 0L
+        for (p in path) {
+            val a = Math.round(p.lat * 1e6); val o = Math.round(p.lon * 1e6)
+            put(a - lat); put(o - lon)
+            lat = a; lon = o
+        }
+        return out.toString()
+    }
+
+    /** A line packed as text, to six decimals. */
+    internal fun decode(s: String): List<LatLon> {
+        val out = ArrayList<LatLon>()
+        var i = 0
+        var lat = 0L
+        var lon = 0L
+        fun next(): Long {
+            var shift = 0
+            var v = 0L
+            while (true) {
+                val b = s[i++].code - 63
+                v = v or ((b and 0x1f).toLong() shl shift)
+                shift += 5
+                if (b < 0x20) break
+            }
+            return if (v and 1L == 1L) (v shr 1).inv() else v shr 1
+        }
+        while (i < s.length) { lat += next(); lon += next(); out += LatLon(lat / 1e6, lon / 1e6) }
+        return out
     }
 
     /** Metres between two points. */

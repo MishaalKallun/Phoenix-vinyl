@@ -61,7 +61,7 @@ data class YtItem(
 }
 
 /** A playable audio stream URL for one video. URLs expire after a few hours. */
-data class ResolvedAudio(val url: String, val label: String, val at: Long)
+data class ResolvedAudio(val url: String, val label: String, val at: Long, /** Which encoding it is; the same text means the same bytes. */ val version: String = "")
 
 /** YouTube search + audio stream extraction via NewPipe Extractor. */
 class YouTubeRepository(private val scope: CoroutineScope) {
@@ -139,13 +139,16 @@ class YouTubeRepository(private val scope: CoroutineScope) {
         return ResolvedAudio(best.content, label, System.currentTimeMillis()).also { resolvedVideo[id] = it }
     }
 
-    /** Blocking. Best audio-only stream for a video, cached for a few hours. */
-    fun resolveAudio(id: String): ResolvedAudio {
+    /**
+     * Blocking. Best audio-only stream for a video, cached for a few hours. While part of the song
+     * is already saved, [version] asks for that same file again, if YouTube still has it.
+     */
+    fun resolveAudio(id: String, version: String? = null): ResolvedAudio {
         resolved[id]?.let { if (System.currentTimeMillis() - it.at < URL_TTL_MS) return it }
         val info = info(id)
-        val best = info.audioStreams
-            .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl }
-            .maxWithOrNull(
+        val streams = info.audioStreams.filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl }
+        val best = streams.firstOrNull { version != null && versionOf(it.content) == version }
+            ?: streams.maxWithOrNull(
                 compareBy<org.schabi.newpipe.extractor.stream.AudioStream>(
                     { if (it.format == MediaFormat.WEBMA_OPUS) 1 else 0 },
                     { it.averageBitrate },
@@ -153,7 +156,7 @@ class YouTubeRepository(private val scope: CoroutineScope) {
             ) ?: throw IOException("No playable audio stream for this video")
         val label = "${best.format?.name ?: "audio"} ${best.averageBitrate} kbps"
         Log.i(TAG, "resolved $id -> $label")
-        return ResolvedAudio(best.content, label, System.currentTimeMillis()).also { resolved[id] = it }
+        return ResolvedAudio(best.content, label, System.currentTimeMillis(), versionOf(best.content)).also { resolved[id] = it }
     }
 
     fun invalidate(id: String) {
@@ -176,6 +179,13 @@ class YouTubeRepository(private val scope: CoroutineScope) {
     companion object {
         private const val TAG = "YouTube"
         private const val URL_TTL_MS = 3 * 3600 * 1000L
+
+        /** Format, size and time of encoding, from the stream's address. */
+        fun versionOf(url: String): String {
+            val q = url.substringAfter('?', "").split('&').associate { it.substringBefore('=') to it.substringAfter('=') }
+            return listOf("itag", "clen", "lmt", "xtags").joinToString("/") { q[it] ?: "" }
+        }
+
         @Volatile private var initialized = false
 
         fun init() {

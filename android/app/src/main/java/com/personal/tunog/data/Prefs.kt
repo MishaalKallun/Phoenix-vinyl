@@ -25,6 +25,11 @@ class Prefs(context: Context) {
         get() = sp.getFloat("ride_volume", 0.8f)
         set(v) = sp.edit().putFloat("ride_volume", v).apply()
 
+    /** What you drive (a Vehicle's name); null until it's been picked. */
+    var vehicle: String?
+        get() = sp.getString("vehicle", null)
+        set(v) = sp.edit().putString("vehicle", v).apply()
+
     fun token(key: String): String? = sp.getString(key, null)
     fun setToken(key: String, v: String?) = sp.edit().putString(key, v).apply()
 

@@ -34,6 +34,8 @@ class PlaybackService : MediaSessionService() {
 
     private var session: MediaSession? = null
     private var retried401 = false
+    /** The song already fetched again after unreadable data, so it's only tried once. */
+    private var refetched: String? = null
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private lateinit var fader: Fader
     private lateinit var styled: StyledArtPlayer
@@ -87,6 +89,22 @@ class PlaybackService : MediaSessionService() {
 
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
+                // Unreadable data: throw the saved copy away and get the song again, once, from where it was.
+                val item = player.currentMediaItem
+                val key = item?.cacheKey
+                val causes = generateSequence(error as Throwable) { it.cause }.toList()
+                val garbled = causes.any { it is androidx.media3.exoplayer.upstream.Loader.UnexpectedLoaderException || it is StreamChangedException } ||
+                    key?.startsWith("yt:") == true && (error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                        causes.any { it is androidx.media3.common.ParserException })
+                if (garbled && key != null && refetched != key && !app.offline.cache.hasAll(key)) {
+                    refetched = key
+                    android.util.Log.w("Playback", "unreadable data in $key, fetching it again", error)
+                    app.appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { MediaSources.forget(app, key) }
+                        handler.post { if (session != null && player.currentMediaItem?.cacheKey == key && player.playerError != null) player.prepare() }
+                    }
+                    return
+                }
                 // A library file that isn't valid audio: set it aside as damaged and move on.
                 val notAudio = generateSequence(error as Throwable) { it.cause }.any {
                     it is androidx.media3.exoplayer.source.UnrecognizedInputFormatException ||
@@ -131,6 +149,7 @@ class PlaybackService : MediaSessionService() {
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && player.shuffleModeEnabled) shuffleFromCurrent(player)
                 listens.switchTo(mediaItem?.toEntry(), mediaItem?.mediaMetadata?.durationMs ?: player.duration.coerceAtLeast(0), player.isPlaying)
                 retried401 = false
+                refetched = null
                 refreshArt(app, player)
                 app.hiby.ensure()
                 Widget.update(app, player)

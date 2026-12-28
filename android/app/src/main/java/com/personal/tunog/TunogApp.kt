@@ -42,6 +42,7 @@ class TunogApp : Application(), coil.ImageLoaderFactory {
         .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizePercent(0.2).build() }
         .diskCache { coil.disk.DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(150L * 1024 * 1024).build() }
         .respectCacheHeaders(false)
+        .components { add(com.personal.tunog.ui.Covers.Loader) }
         .build()
 
     lateinit var prefs: Prefs; private set
@@ -76,6 +77,11 @@ class TunogApp : Application(), coil.ImageLoaderFactory {
         com.personal.tunog.playback.Widget.update(this, com.personal.tunog.playback.Widget.player)
     }
 
+    /** What you drive, for directions; null until it's been picked, which counts as a small motorbike. */
+    private val _vehicle = MutableStateFlow<com.personal.tunog.riding.Vehicle?>(null)
+    val vehicle: StateFlow<com.personal.tunog.riding.Vehicle?> = _vehicle.asStateFlow()
+    fun setVehicle(v: com.personal.tunog.riding.Vehicle) { _vehicle.value = v; prefs.vehicle = v.name }
+
     private val _orientation = MutableStateFlow("System")
     val orientation: StateFlow<String> = _orientation.asStateFlow()
     fun setOrientation(v: String) { _orientation.value = v; prefs.orientation = v }
@@ -108,6 +114,9 @@ class TunogApp : Application(), coil.ImageLoaderFactory {
     fun toggleLike(e: com.personal.tunog.playlist.Entry): Boolean =
         playlists.toggleLike(e).also { autoOffline.sync() }
 
+    /** Routes recorded in driving mode. They show where you live and work, so they stay out of backups. */
+    val rideRoutes by lazy { com.personal.tunog.riding.RouteBook(File(noBackupFilesDir, "routes")) }
+
     /** Local copy of streamed Drive files (least-recently-played files are evicted first). */
     val mediaCache: SimpleCache by lazy {
         SimpleCache(
@@ -131,6 +140,7 @@ class TunogApp : Application(), coil.ImageLoaderFactory {
         )
         com.personal.tunog.library.TidyTitle.enabled = prefs.cleanLook
         _orientation.value = prefs.orientation
+        _vehicle.value = com.personal.tunog.riding.Vehicle.of(prefs.vehicle)
         driveAuth = DriveAuth(this, prefs, appScope)
         drive = DriveClient(driveAuth)
         library = LibraryRepository(this, prefs, drive, driveAuth, appScope)

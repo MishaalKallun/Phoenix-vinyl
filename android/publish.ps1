@@ -44,7 +44,7 @@ robocopy $root $dest /MIR /XD build .gradle .kotlin .idea /XF local.properties p
 if ($LASTEXITCODE -ge 8) { throw "Copying the source failed" }
 Copy-Item (Join-Path $root "FEATURES.md") (Join-Path $site "FEATURES.md") -Force
 & $git -C $site -c core.safecrlf=false add -A 2>$null
-& $git -C $site -c user.name=MishaalKallun -c user.email=MishaalKallun@users.noreply.github.com commit -q -m "Build $code" -m ($(if ($Notes) { $Notes } else { "New build" })) -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+& $git -C $site -c user.name=MishaalKallun -c user.email=MishaalKallun@users.noreply.github.com commit -q -m "Build $code" -m ($(if ($Notes) { $Notes } else { "New build" })) -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
 & $git -C $site push -q origin main
 if ($LASTEXITCODE -ne 0) { throw "Push failed" }
 

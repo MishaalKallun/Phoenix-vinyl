@@ -236,7 +236,10 @@ class PlayerUi(val controller: MediaController) : Player.Listener {
         shuffle = controller.shuffleModeEnabled
         repeat = controller.repeatMode
         buffering = controller.playbackState == Player.STATE_BUFFERING
-        error = controller.playerError?.let { it.cause?.message ?: it.message ?: it.errorCodeName }
+        error = controller.playerError?.let { e ->
+            val m = e.cause?.message ?: e.message ?: e.errorCodeName
+            if (m.startsWith("Unexpected ")) "Couldn't read this song. Tap play to try again." else m
+        }
     }
 
     fun playList(items: List<MediaItem>, start: Int, shuffled: Boolean = false) {
@@ -438,6 +441,7 @@ private fun AppRoot(player: PlayerUi?) {
     if (videoFull && player?.item != null) {
         VideoFullscreen(player) { videoFull = false; showNowPlaying = true }
     }
+    player?.let { LoadCoversAhead(it) }
     // Immersion mode draws over the whole app window; leaving it returns to Now Playing.
     if (immersive && player?.item != null) {
         ImmersionMode(player) { immersive = false; showNowPlaying = true }
@@ -504,11 +508,15 @@ fun Artwork(model: Any?, modifier: Modifier = Modifier, corner: Int = 6) {
     ) {
         // The placeholder record is only drawn until the cover arrives (saves drawing it under
         // every cover while lists scroll).
-        var loaded by remember(model) { mutableStateOf(false) }
-        if (!loaded) RecordPlaceholder(Modifier.fillMaxSize(0.8f))
+        val context = LocalContext.current
+        var loaded by remember(model) { mutableStateOf(Covers.inMemory(coil.Coil.imageLoader(context), model) != null) }
+        // and not at once: most covers arrive before it would have been worth showing
+        var late by remember(model) { mutableStateOf(model == null) }
+        LaunchedEffect(model) { if (!late) { kotlinx.coroutines.delay(300); late = true } }
+        if (!loaded && late) RecordPlaceholder(Modifier.fillMaxSize(0.8f))
         if (model != null) {
             AsyncImage(
-                model = model,
+                model = cover(model),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 onSuccess = { loaded = true },

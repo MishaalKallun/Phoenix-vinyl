@@ -79,7 +79,7 @@ fun VinylRecord(label: Any?, spinning: Boolean, modifier: Modifier = Modifier) {
                 contentAlignment = Alignment.Center,
             ) {
                 if (label != null) {
-                    AsyncImage(label, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    AsyncImage(cover(label), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
             }
             Box(Modifier.fillMaxSize(0.035f).clip(CircleShape).background(hole))

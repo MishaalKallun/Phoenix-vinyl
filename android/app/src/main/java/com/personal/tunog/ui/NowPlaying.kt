@@ -1,6 +1,5 @@
 package com.personal.tunog.ui
 
-import androidx.compose.material.icons.rounded.TwoWheeler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -174,18 +173,21 @@ fun NowPlayingSheet(p: PlayerUi, onImmersion: () -> Unit, onVideoFullscreen: () 
                 modifier = if (artHeight > 0) mod.height(with(density) { artHeight.toDp() }) else mod.aspectRatio(1f / 0.74f),
             )
         } else {
-            // A new song slides in; the old one slides out the other way.
+            // A new song slides in from the side it lies on, the next from the right and the one
+            // before from the left; the old one slides out the other way, with its own cover.
             AnimatedContent(
-                targetState = item?.mediaId,
+                targetState = ArtShown(item?.mediaId, md.artworkUri, p.playOrder.indexOf(p.currentIndex)),
+                contentKey = { it.id },
                 transitionSpec = {
-                    (slideInHorizontally(tween(420)) { it / 2 } + fadeIn(tween(420))) togetherWith
-                        (slideOutHorizontally(tween(320)) { -it / 3 } + fadeOut(tween(260)))
+                    val side = if (cameBack(initialState.place, targetState.place, p.playOrder.size)) -1 else 1
+                    (slideInHorizontally(tween(420)) { side * it / 2 } + fadeIn(tween(420))) togetherWith
+                        (slideOutHorizontally(tween(320)) { -side * it / 3 } + fadeOut(tween(260)))
                 },
                 label = "art",
                 modifier = mod.swipeToSkip(onNext = { c.seekToNext() }, onPrevious = { c.seekToPrevious() })
                     .onSizeChanged { if (it.height > 0) artHeight = it.height },
-            ) { _ ->
-                PlayerArt(md.artworkUri, p.isPlaying, info, Modifier.fillMaxWidth())
+            ) { shown ->
+                PlayerArt(shown.art, p.isPlaying, info, Modifier.fillMaxWidth())
             }
         }
     }
@@ -358,7 +360,7 @@ fun NowPlayingSheet(p: PlayerUi, onImmersion: () -> Unit, onVideoFullscreen: () 
             // The cover, soft and faint, glows behind everything. Decoded tiny and stretched rather
             // than blurred: a live blur is redone every frame the sheet redraws, which a slow GPU feels.
             val ctx = LocalContext.current
-            val glow = remember(md.artworkUri) { ImageRequest.Builder(ctx).data(md.artworkUri).size(24).build() }
+            val glow = remember(md.artworkUri) { ImageRequest.Builder(ctx).data(md.artworkUri).size(24).memoryCachePolicy(coil.request.CachePolicy.READ_ONLY).build() }
             AsyncImage(
                 model = glow,
                 contentDescription = null,
@@ -411,7 +413,7 @@ fun NowPlayingSheet(p: PlayerUi, onImmersion: () -> Unit, onVideoFullscreen: () 
                 onClick = { app.riding.value = true; onDismiss() },
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = if (landscape) 4.dp else 6.dp, end = 56.dp),
             ) {
-                Icon(androidx.compose.material.icons.Icons.Rounded.TwoWheeler, "Driving mode", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(app.vehicle.collectAsStateWithLifecycle().value.icon, "Driving mode", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -577,6 +579,17 @@ private fun LyricsView(item: MediaItem, positionMs: Long, durationMs: Long, onSe
         }
     }
     if (showSearch) LyricsSearchSheet(item, durationMs) { showSearch = false }
+}
+
+/** The cover on the player: whose it is, and where that song is in the order they play. */
+private data class ArtShown(val id: String?, val art: android.net.Uri?, val place: Int)
+
+/** Whether going from one [place][from] in the queue to another is a step back; round its ends too. */
+internal fun cameBack(from: Int, to: Int, songs: Int): Boolean = when {
+    from < 0 || to < 0 || from == to -> false
+    songs > 2 && from == 0 && to == songs - 1 -> true // back past the first, to the last
+    songs > 2 && from == songs - 1 && to == 0 -> false // on past the last, to the first
+    else -> to < from
 }
 
 /** Round when paused, a softer square while playing: the shape morphs between the two. */

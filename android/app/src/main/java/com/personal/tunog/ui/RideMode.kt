@@ -31,9 +31,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -62,11 +64,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Headset
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.RoundaboutRight
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Straight
@@ -76,6 +86,7 @@ import androidx.compose.material.icons.rounded.TurnSharpLeft
 import androidx.compose.material.icons.rounded.TurnSharpRight
 import androidx.compose.material.icons.rounded.TurnSlightLeft
 import androidx.compose.material.icons.rounded.TurnSlightRight
+import androidx.compose.material.icons.rounded.TwoWheeler
 import androidx.compose.material.icons.rounded.UTurnLeft
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -158,9 +169,12 @@ import com.personal.tunog.riding.Place
 import com.personal.tunog.riding.RideCommand
 import com.personal.tunog.riding.RideCommands
 import com.personal.tunog.riding.RideGlide
+import com.personal.tunog.riding.RideMusic
+import com.personal.tunog.riding.RideRecorder
 import com.personal.tunog.riding.RideRoute
 import com.personal.tunog.riding.RideVoice
 import com.personal.tunog.riding.Route
+import com.personal.tunog.riding.SavedRoute
 import com.personal.tunog.riding.Turn
 import com.personal.tunog.ui.theme.LocalLook
 import com.personal.tunog.ui.theme.PlayerStyle
@@ -184,6 +198,8 @@ private val Soft = Color(0xFFB4BCC8)
 private val Bright = Color(0xFFF5F7FA)
 private val TurnFill = Color(0xFF2A62DD)
 private val TurnBack = Color(0xFF142446)
+/** Recording: the dot, and the line of the ride so far. */
+private val Rec = Color(0xFFFF5A4F)
 
 private const val HOLD_MS = 2000L
 /** The speed at the end of the ring. */
@@ -269,6 +285,7 @@ fun RideMode(p: PlayerUi, onExit: () -> Unit) {
         if (!micOk || !locOk) ask.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
     if (locOk) FollowLocation(ride)
+    LaunchedEffect(ride) { ride.openRoutes() }
 
     // the map, moved on every frame
     LaunchedEffect(cam) {
@@ -355,18 +372,62 @@ fun RideMode(p: PlayerUi, onExit: () -> Unit) {
         }
         AnimatedVisibility(cam.open, enter = fadeIn(tween(260, 120)), exit = fadeOut(tween(140))) {
             FullMap(
-                ride, cam, before, after, onTalk = { talk() },
+                p, ride, cam, before, after, onTalk = { talk() },
                 onClose = { cam.followAgain(); cam.open = false },
             )
+        }
+        // asked once, and never while you're moving
+        val vehicle by app.vehicle.collectAsStateWithLifecycle()
+        if (vehicle == null && !ride.moving) PickVehicle { app.setVehicle(it) }
+    }
+}
+
+/** The first time: what you drive. It can be changed in Settings. */
+@Composable
+private fun PickVehicle(onPick: (com.personal.tunog.riding.Vehicle) -> Unit) {
+    Column(
+        Modifier.fillMaxSize().background(Ink).pointerInput(Unit) { detectTapGestures { } }.padding(horizontal = 48.dp),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("What do you drive?", color = Bright, style = MaterialTheme.typography.headlineSmall)
+        Text(
+            "Directions keep to the roads it's allowed on. You can change this in Settings.",
+            color = Soft, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
+        )
+        com.personal.tunog.riding.Vehicle.entries.forEach { v ->
+            Row(
+                Modifier.padding(vertical = 5.dp).widthIn(max = 520.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Panel)
+                    .clickable { onPick(v) }.padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(v.icon, null, tint = Bright, modifier = Modifier.size(28.dp))
+                Column(Modifier.padding(start = 18.dp)) {
+                    Text(v.title, color = Bright, style = MaterialTheme.typography.titleMedium)
+                    Text(v.about, color = Soft, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
         }
     }
 }
 
+internal val com.personal.tunog.riding.Vehicle?.icon
+    get() = if (this == com.personal.tunog.riding.Vehicle.Car) Icons.Rounded.DirectionsCar else Icons.Rounded.TwoWheeler
+
 // ------------------------------------------------------------------ state
 
 /** Everything driving mode keeps track of: position, the route, and the voice. */
+private const val CAR_ROUTE = "This is a car route, so watch out for expressways."
+
 @Stable
 private class RideState(val app: TunogApp, val voice: RideVoice, val scope: CoroutineScope) {
+    private val music = RideMusic(app, scope).also { it.prepare() }
+    private val book = app.rideRoutes
+    private var recorder: RideRecorder? = null
+    var recording by mutableStateOf(false)
+    /** How long the ride being recorded is so far, in metres. */
+    var recorded by mutableDoubleStateOf(0.0)
+    /** Its line, to draw on the map. */
+    var trail by mutableStateOf<List<LatLon>>(emptyList())
     var here by mutableStateOf<LatLon?>(null)
     /** Null while it isn't known. */
     var speedKmh by mutableStateOf<Float?>(null)
@@ -376,6 +437,7 @@ private class RideState(val app: TunogApp, val voice: RideVoice, val scope: Coro
     val glide = RideGlide()
     private var accuracy = 999f
     private var gpsAt = 0L
+    private val trust = com.personal.tunog.riding.RideGps()
 
     var route by mutableStateOf<Route?>(null)
     var turn by mutableIntStateOf(0)
@@ -400,6 +462,8 @@ private class RideState(val app: TunogApp, val voice: RideVoice, val scope: Coro
     var message by mutableStateOf<String?>(null)
     var messageAt by mutableLongStateOf(0L)
 
+    private val vehicle get() = app.vehicle.value ?: com.personal.tunog.riding.Vehicle.SmallBike
+
     /** Moving faster than a walk: typing is locked. */
     val moving: Boolean get() = gps && (speedKmh ?: 0f) > 8f
 
@@ -407,34 +471,48 @@ private class RideState(val app: TunogApp, val voice: RideVoice, val scope: Coro
 
     /** A position. [live] is false for the last known one, which only says roughly where to start. */
     fun onLocation(l: Location, live: Boolean) {
-        val fromGps = live && l.provider == LocationManager.GPS_PROVIDER
+        val isGps = live && l.provider == LocationManager.GPS_PROVIDER
+        val believed = if (isGps) trust.fix(
+            if (l.hasAccuracy()) l.accuracy else null, if (l.hasSpeed()) l.speed else null,
+            if (l.hasSpeedAccuracy()) l.speedAccuracyMetersPerSecond else null,
+        ) else null
+        val fromGps = believed != null
+        // GPS that isn't sure where you are is only better than knowing nothing
+        if (isGps && !fromGps && here != null) return
         // Wi-Fi and mobile positions are only for before GPS has found you: after that they would
         // pull the map sideways, and they don't know your speed
-        if (!fromGps && gpsAt != 0L) return
+        if (!fromGps && System.currentTimeMillis() - gpsAt < 60_000) return
         val at = LatLon(l.latitude, l.longitude)
         // how old it is, so that you're drawn where you are now and not where you were
         val now = System.nanoTime()
         val age = if (fromGps) (SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos).coerceIn(0L, 2_000_000_000L) else 0L
-        val mps = if (fromGps && l.hasSpeed()) l.speed.toDouble() else 0.0
+        val mps = believed?.toDouble() ?: 0.0
         glide.fix(at, mps, if (fromGps && l.hasBearing() && mps > 1.5) l.bearing.toDouble() else null, now - age, now)
         here = at
         if (!fromGps) return
         gpsAt = System.currentTimeMillis()
         gps = true
         accuracy = if (l.hasAccuracy()) l.accuracy else 999f
-        speedKmh = if (l.hasSpeed()) l.speed * 3.6f else null
+        speedKmh = mps.toFloat() * 3.6f
+        recorder?.let {
+            if (it.add(at, accuracy, l.time, moving = mps > 0)) {
+                recorded = it.meters
+                if (it.size < 10 || it.size % 5 == 0) trail = it.path
+            }
+        }
         progress(at)
     }
 
     /** Once a second: notices when GPS has gone quiet, so an old speed doesn't stay on the screen. */
     fun checkGps() {
-        if (gps && System.currentTimeMillis() - gpsAt > 6000) { gps = false; speedKmh = null }
+        if (gps && System.currentTimeMillis() - gpsAt > 8000) { gps = false; speedKmh = null; trust.lost() }
     }
 
     /** Works out how far along the way you are, and says the next turn when it's time. */
     private fun progress(pos: LatLon) {
         val r = route ?: return
-        if (RideRoute.distance(pos, r.to.at) < 35) return arrived()
+        // a route of your own may start where it ends
+        if (RideRoute.distance(pos, r.to.at) < 35 && (r.own == null || left < 300)) return arrived()
         val spot = r.spot(pos, along) ?: return
         if (spot.off < 60) {
             along = spot.along
@@ -458,10 +536,13 @@ private class RideState(val app: TunogApp, val voice: RideVoice, val scope: Coro
         if (offCount >= 4 && now - rerouteAt > 20_000) {
             rerouteAt = now; offCount = 0
             scope.launch {
-                runCatching { RideRoute.route(pos, r.to) }.onSuccess { newRoute ->
+                val own = r.own
+                // off your own route: back to the nearest part still to come, not another way to its end
+                runCatching { if (own != null) joinOwn(own, pos, r.ownAlong(along ?: 0.0)) else RideRoute.route(pos, r.to, vehicle) }.onSuccess { newRoute ->
                     if (route !== r) return@onSuccess // ended or changed meanwhile
                     startRoute(newRoute)
-                    if (!busy) voice.announce("Rerouting")
+                    if (!busy && own != null) voice.announce("Going back to your route")
+                    else if (!busy) voice.announce(if (newRoute.forCars && !r.forCars) "Rerouting. $CAR_ROUTE" else "Rerouting")
                 }
             }
         }
@@ -474,7 +555,9 @@ private class RideState(val app: TunogApp, val voice: RideVoice, val scope: Coro
     }
 
     fun startRoute(r: Route?) {
-        route = r; turn = 0; said = 0; offCount = 0; along = null
+        route = r; turn = 0; said = 0; offCount = 0
+        // your own route may pass the same place twice, so it has to begin from its beginning
+        along = if (r?.own != null) 0.0 else null
         way = r?.path ?: emptyList()
         left = r?.length ?: 0.0
         toTurn = r?.turnAt?.firstOrNull() ?: 0.0
@@ -482,10 +565,89 @@ private class RideState(val app: TunogApp, val voice: RideVoice, val scope: Coro
 
     suspend fun goTo(place: Place): String {
         val from = here ?: return "I don't know where you are yet. Waiting for GPS."
-        return runCatching { RideRoute.route(from, place) }.fold(
-            onSuccess = { r -> startRoute(r); "Going to ${place.name}. ${RideRoute.spokenDistance(r.meters)}, about ${RideRoute.spokenTime(r.seconds)}." },
+        return runCatching { RideRoute.route(from, place, vehicle) }.fold(
+            onSuccess = { r -> startRoute(r); "Going to ${place.name}. ${RideRoute.spokenDistance(r.meters)}, about ${RideRoute.spokenTime(r.seconds)}." + if (r.forCars) " $CAR_ROUTE" else "" },
             onFailure = { "I couldn't work out a route. Check the internet connection." },
         )
+    }
+
+    /** The way onto [own] from [pos], and along it. Without internet the line still shows, but not the way to it. */
+    private suspend fun joinOwn(own: SavedRoute, pos: LatLon, after: Double? = null): Route {
+        val spot = own.join(pos, after)
+        val lead = if (spot.off <= SavedRoute.ON_IT) null else runCatching { RideRoute.route(pos, Place(own.name, "", spot.on), vehicle) }.getOrNull()
+        return own.from(pos, spot, lead)
+    }
+
+    suspend fun follow(own: SavedRoute): String {
+        val from = here ?: return "I don't know where you are yet. Waiting for GPS."
+        val r = joinOwn(own, from)
+        startRoute(r)
+        val ahead = r.length - own.whole.length
+        return "Following your route ${own.name}. " +
+            (if (ahead > 300) "First, ${RideRoute.spokenDistance(ahead)} to its start. " else "") +
+            "${RideRoute.spokenDistance(r.length)}, about ${RideRoute.spokenTime(r.seconds)}." + if (r.forCars) " $CAR_ROUTE" else ""
+    }
+
+    /** Gets the saved routes, and picks a recording up again that was cut off. */
+    suspend fun openRoutes() {
+        book.load()
+        if (recorder == null) withContext(Dispatchers.IO) { runCatching { RideRecorder.resume(book.draft) }.getOrNull() }?.let {
+            recorder = it
+            recorded = it.meters
+            trail = it.path
+            recording = true
+            // too long ago to be the same ride: keep what there was
+            if (System.currentTimeMillis() - it.lastAt > 30 * 60_000L) { val said = stopRecording(null); if (said != null) toast(said) }
+            else toast("Still recording your route")
+        }
+        app.appScope.launch { runCatching { book.matchMissing(vehicle) } }
+    }
+
+    fun record(): String {
+        if (recorder != null) return "Already recording"
+        recorder = runCatching { RideRecorder.start(book.draft) }.getOrNull() ?: return "I couldn't start recording"
+        recorded = 0.0
+        trail = emptyList()
+        recording = true
+        return if (gps) "Recording your route" else "Recording starts when GPS finds you"
+    }
+
+    /** The last route saved, to name it by hand. */
+    var justSaved by mutableStateOf<String?>(null)
+
+    /** Ends the recording and keeps it; null when there was nothing in an old one worth a word. */
+    suspend fun stopRecording(name: String?): String? {
+        val r = recorder ?: return "Nothing is being recorded"
+        recorder = null
+        recording = false
+        trail = emptyList()
+        if (r.size < 2 || r.meters < 200) {
+            withContext(Dispatchers.IO) { r.forget() }
+            return "That was too short to save"
+        }
+        val at = java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.ENGLISH).format(java.util.Date(r.lastAt))
+        val saved = SavedRoute(
+            java.util.UUID.randomUUID().toString(), book.free(name?.replaceFirstChar { it.uppercase() } ?: "Ride of $at"),
+            System.currentTimeMillis(), r.path, emptyList(), r.seconds, matched = false,
+        )
+        return try {
+            book.put(saved)
+            withContext(Dispatchers.IO) { r.forget() }
+            justSaved = saved.id
+            // its turns, which can wait for internet
+            app.appScope.launch { runCatching { book.matchMissing(vehicle) } }
+            "Saved as ${saved.name}, ${RideRoute.spokenDistance(saved.meters)}." +
+                if (r.gaps > 0) " GPS was lost ${if (r.gaps == 1) "once" else "${r.gaps} times"}, so part of it is a straight line." else ""
+        } catch (e: java.io.IOException) {
+            recorder = r; recording = true
+            "I couldn't save it. Still recording."
+        }
+    }
+
+    /** One song from YouTube plays: finds more like it to follow, unless something else was put on meanwhile. */
+    private fun carryOn(c: androidx.media3.session.MediaController, id: String) = scope.launch {
+        val next = music.after(id)
+        if (c.mediaItemCount == 1 && c.currentMediaItem?.mediaId == "yt:$id") c.addMediaItems(next.map { it.toMediaItem() })
     }
 
     /** Listens for one command (music paused meanwhile), carries it out and says what happened. */
@@ -516,7 +678,22 @@ private class RideState(val app: TunogApp, val voice: RideVoice, val scope: Coro
                     RideCommand.Quieter -> { app.rideVolume.value = (app.rideVolume.value - 0.15f).coerceAtLeast(0.05f); "Volume ${(app.rideVolume.value * 100).roundToInt()}" }
                     RideCommand.WhatsPlaying -> if (p.item == null) "Nothing is playing" else "This is ${p.titleText} by ${p.subtitleText}"
                     RideCommand.StopRoute -> if (route == null) "There's no route to stop" else { startRoute(null); "Navigation ended" }
-                    is RideCommand.Navigate -> {
+                    RideCommand.Record -> record()
+                    is RideCommand.SaveRoute -> if (recorder == null) "Nothing is being recorded" else {
+                        var name = cmd.name
+                        if (name == null) {
+                            reply = "What should I call it?"
+                            voice.say("What should I call it?")
+                            reply = null
+                            heard = null
+                            name = voice.listen(onReady = { listening = true }, onLevel = { level = it }) { heard = it }?.firstOrNull()
+                            listening = false
+                            level = 0f
+                        }
+                        stopRecording(name)
+                    }
+                    is RideCommand.FollowRoute -> book.find(cmd.name)?.let { follow(it) } ?: "You don't have a route called ${cmd.name}"
+                    is RideCommand.Navigate -> book.find(cmd.place, exactly = true)?.let { follow(it) } ?: run {
                         val found = runCatching { RideRoute.search(cmd.place, here) }.getOrNull()
                         when {
                             found == null -> "I couldn't search. Check the internet connection."
@@ -525,19 +702,21 @@ private class RideState(val app: TunogApp, val voice: RideVoice, val scope: Coro
                         }
                     }
                     is RideCommand.Play -> {
-                        // try each way the words were heard until one matches something
-                        val choice = withContext(Dispatchers.Default) {
-                            alts.asSequence().map { RideCommands.parse(listOf(it)) }.filterIsInstance<RideCommand.Play>()
-                                .firstNotNullOfOrNull { RideCommands.resolve(app, it) }
-                        }
-                        if (choice == null) "I couldn't find ${cmd.what} in your music"
-                        else {
-                            resume = false
-                            reply = choice.reply
-                            voice.say(choice.reply)
-                            p.playList(choice.items, choice.start, choice.shuffle)
-                            toast(choice.reply)
-                            null
+                        // the library first, then YouTube
+                        val found = runCatching { music.find(alts) { reply = "Looking on YouTube" } }
+                            .getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; RideMusic.Result.Nothing("Something went wrong looking for that") }
+                        when (found) {
+                            is RideMusic.Result.Nothing -> found.why
+                            is RideMusic.Result.Found -> {
+                                val choice = found.choice
+                                resume = false
+                                reply = choice.reply
+                                voice.say(choice.reply)
+                                p.playList(choice.items, choice.start, choice.shuffle)
+                                toast(choice.reply)
+                                found.more?.let { carryOn(c, it) }
+                                null
+                            }
                         }
                     }
                     is RideCommand.Unknown -> "Sorry, I didn't understand ${cmd.heard}"
@@ -567,7 +746,8 @@ private fun FollowLocation(ride: RideState) {
         // GPS for riding; Wi-Fi/network positions until GPS has a fix (indoors, at the start)
         runCatching { lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper()) }
         for (p in listOf(LocationManager.FUSED_PROVIDER, LocationManager.NETWORK_PROVIDER)) runCatching {
-            if (p in lm.allProviders && lm.isProviderEnabled(p)) lm.requestLocationUpdates(p, 3000L, 0f, listener, Looper.getMainLooper())
+            // asked for even while Location is off: they start by themselves once it's turned on
+            if (p in lm.allProviders) lm.requestLocationUpdates(p, 3000L, 0f, listener, Looper.getMainLooper())
         }
         onDispose { lm.removeUpdates(listener) }
     }
@@ -694,7 +874,7 @@ private fun MapAndSpeed(ride: RideState, cam: RideCamera, fit: Fit, ring: Offset
     val seen by animateFloatAsState(if (ride.gps || cam.open) 1f else 0.35f, tween(300), label = "map")
     Canvas(Modifier.fillMaxSize()) { drawCircle(Land, fit.px(156), ring) }
     if (found) RideMap(
-        cam, ride.way,
+        cam, ride.way, ride.trail,
         Modifier.fillMaxSize().graphicsLayer {
             // the circle grows until it's past the furthest corner
             val far = maxOf(ring.x, size.width - ring.x) + size.height
@@ -802,6 +982,10 @@ private fun TopBar(ride: RideState, fit: Fit, enabled: Boolean, onExit: () -> Un
         ) {
             Icon(Icons.Rounded.Close, null, tint = Bright, modifier = Modifier.size(fit.d(26)))
             Text("Exit", color = Bright, fontSize = fit.t(18), fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = fit.d(8)))
+        }
+        if (ride.recording) Row(Modifier.padding(start = fit.d(6)), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.FiberManualRecord, "Recording your route", tint = Rec, modifier = Modifier.size(fit.d(18)))
+            Text(RideRoute.shortDistance(ride.recorded), color = Bright, fontSize = fit.t(18), maxLines = 1, modifier = Modifier.padding(start = fit.d(4)))
         }
         Spacer(Modifier.weight(1f))
         if (headset) Icon(Icons.Rounded.Headset, "Helmet headset connected", tint = Soft, modifier = Modifier.size(fit.d(22)))
@@ -954,7 +1138,11 @@ private fun Songs(p: PlayerUi, swipe: SongSwipe, fit: Fit, width: Dp, small: Boo
             val index = if (side == 0) swipe.shown else swipe.beside(side) ?: continue
             val item = p.queue.getOrNull(index)
             if (side != 0 && item == null) continue
-            Box(Modifier.padding(start = fit.d(28)).width(width).fillMaxHeight().graphicsLayer { translationX = swipe.x.value + side * gapPx }) {
+            Box(Modifier.padding(start = fit.d(28)).width(width).fillMaxHeight().graphicsLayer {
+                translationX = swipe.x.value + side * gapPx
+                // at rest the strip isn't cut off at its sides, so the songs beside it would lie over the map
+                alpha = if (side == 0 || swipe.x.value != 0f) 1f else 0f
+            }) {
                 val current = index == p.currentIndex || item == null
                 val (title, artist) = when {
                     side == 0 && p.item == null -> "Hold the screen and say what to play" to ""
@@ -1128,18 +1316,116 @@ private fun RoundButton(icon: ImageVector, label: String, size: Dp, fill: Color,
     ) { Icon(icon, label, tint = tint, modifier = Modifier.size(size * 0.45f)) }
 }
 
+/** The song that's on: tap to play or pause, swipe sideways for the next or the one before. */
+@Composable
+private fun SongCard(p: PlayerUi, modifier: Modifier) {
+    var progress by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(p.controller) {
+        while (true) {
+            val d = p.controller.duration
+            progress = if (p.isRadio || d <= 0) 0f else (p.controller.currentPosition.toFloat() / d).coerceIn(0f, 1f)
+            delay(500)
+        }
+    }
+    Row(
+        modifier.height(60.dp).clip(RoundedCornerShape(20.dp)).background(Ink)
+            .drawWithContent { drawContent(); drawRect(Soft, Offset(0f, size.height - 3.dp.toPx()), Size(size.width * progress, 3.dp.toPx())) }
+            .pointerInput(p) {
+                var dx = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { dx = 0f },
+                    onDragEnd = { if (abs(dx) > 48.dp.toPx()) { if (dx < 0) p.controller.seekToNext() else p.controller.seekToPrevious() } },
+                ) { change, by -> change.consume(); dx += by }
+            }
+            .clickable(onClickLabel = if (p.isPlaying) "Pause" else "Play") { p.toggle() }
+            .padding(start = 8.dp, end = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Panel), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.MusicNote, null, tint = Soft, modifier = Modifier.size(20.dp))
+            (p.item?.mediaMetadata?.artworkUri ?: p.metadata.artworkUri)?.let {
+                coil.compose.AsyncImage(cover(it), null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(if (p.item == null) "Nothing playing" else p.titleText, color = Bright, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (p.item != null) Text(p.subtitleText, color = Soft, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(if (p.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Bright, modifier = Modifier.size(28.dp))
+    }
+}
+
+/** Your saved routes: tap one to ride it. Renaming and deleting only while stopped. */
+@Composable
+private fun RoutesPanel(ride: RideState, modifier: Modifier, onFollow: (SavedRoute) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val book = ride.app.rideRoutes
+    val routes by book.routes.collectAsStateWithLifecycle()
+    var editing by remember { mutableStateOf(ride.justSaved) }
+    var deleting by remember { mutableStateOf<String?>(null) }
+    var name by remember(editing) { mutableStateOf(routes.firstOrNull { it.id == editing }?.name ?: "") }
+    val moving = ride.moving
+    LaunchedEffect(moving) { if (moving) { editing = null; deleting = null } }
+    DisposableEffect(Unit) { onDispose { ride.justSaved = null } }
+    LazyColumn(modifier.clip(RoundedCornerShape(24.dp)).background(Ink)) {
+        item {
+            Text(
+                if (routes.isEmpty()) "No routes yet. Press the red button and ride; press it again when you're there." else "My routes",
+                color = if (routes.isEmpty()) Soft else Bright, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+            )
+        }
+        items(routes, key = { it.id }) { r ->
+            Row(
+                Modifier.fillMaxWidth().clickable(enabled = editing != r.id) { onFollow(r) }.padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (editing == r.id) {
+                    val done = { scope.launch { book.rename(r.id, name) }; editing = null }
+                    TextField(
+                        name, { name = it }, singleLine = true, modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { done() }),
+                        colors = TextFieldDefaults.colors(focusedContainerColor = Panel, unfocusedContainerColor = Panel, focusedTextColor = Bright, unfocusedTextColor = Bright, cursorColor = Bright),
+                    )
+                    PanelButton("Save") { done() }
+                } else {
+                    Column(Modifier.weight(1f)) {
+                        Text(r.name, color = Bright, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${RideRoute.shortDistance(r.meters)}, took ${RideRoute.shortTime(r.seconds)}", color = Soft, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                    }
+                    if (!moving) {
+                        if (deleting == r.id) PanelButton("Delete?") { deleting = null; scope.launch { book.delete(r.id) } }
+                        else {
+                            RoundButton(Icons.Rounded.Edit, "Rename ${r.name}", 48.dp, Ink, Soft) { editing = r.id; deleting = null }
+                            RoundButton(Icons.Rounded.Delete, "Delete ${r.name}", 48.dp, Ink, Soft) { deleting = r.id }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PanelButton(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier.padding(start = 8.dp).height(48.dp).clip(RoundedCornerShape(16.dp)).background(Panel).clickable(onClick = onClick).padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = Bright, style = MaterialTheme.typography.titleMedium) }
+}
+
 /**
  * What lies over the map when it's full screen: look around, or type where to go (only while
  * stopped; while moving, press the microphone and say it).
  */
 @Composable
-private fun FullMap(ride: RideState, cam: RideCamera, before: Dp, after: Dp, onTalk: () -> Unit, onClose: () -> Unit) {
+private fun FullMap(p: PlayerUi, ride: RideState, cam: RideCamera, before: Dp, after: Dp, onTalk: () -> Unit, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Place>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
+    var routesShown by remember { mutableStateOf(false) }
     val moving = ride.moving
     LaunchedEffect(moving) { if (moving) { keyboard?.hide(); focus.clearFocus() } }
     BackHandler(onBack = onClose)
@@ -1163,9 +1449,10 @@ private fun FullMap(ride: RideState, cam: RideCamera, before: Dp, after: Dp, onT
     Box(Modifier.fillMaxSize().padding(start = before + 16.dp, end = after + 16.dp, top = 16.dp, bottom = 16.dp)) {
         if (ride.here == null) Text("Finding GPS", color = Bright, style = MaterialTheme.typography.titleLarge, modifier = Modifier.align(Alignment.Center))
 
-        Column(Modifier.align(Alignment.TopStart).widthIn(max = 480.dp)) {
+        Column(Modifier.align(Alignment.TopStart).widthIn(max = 800.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 RoundButton(Icons.Rounded.Close, "Close the map", 60.dp, Ink, Bright, onClose)
+                SongCard(p, Modifier.weight(1f))
                 TextField(
                     value = query, onValueChange = { query = it }, enabled = !moving, singleLine = true,
                     placeholder = { Text(if (moving) "Stop to type, or say it" else "Where to?") },
@@ -1195,7 +1482,7 @@ private fun FullMap(ride: RideState, cam: RideCamera, before: Dp, after: Dp, onT
                 modifier = Modifier.padding(start = 72.dp, top = 10.dp).background(Ink, RoundedCornerShape(20.dp)).padding(horizontal = 18.dp, vertical = 10.dp),
             )
             if (results.isNotEmpty()) LazyColumn(
-                Modifier.padding(start = 72.dp, top = 10.dp).clip(RoundedCornerShape(24.dp)).background(Ink).heightIn(max = 240.dp),
+                Modifier.padding(start = 72.dp, top = 10.dp).widthIn(max = 480.dp).clip(RoundedCornerShape(24.dp)).background(Ink).heightIn(max = 200.dp),
             ) {
                 items(results) { place ->
                     Column(
@@ -1217,7 +1504,7 @@ private fun FullMap(ride: RideState, cam: RideCamera, before: Dp, after: Dp, onT
         // where the way goes, and ending it
         ride.route?.let { r ->
             Row(
-                Modifier.align(Alignment.BottomStart).height(72.dp).background(Ink, RoundedCornerShape(24.dp)).padding(start = 24.dp, end = 10.dp),
+                Modifier.align(Alignment.BottomStart).padding(bottom = 26.dp).height(72.dp).background(Ink, RoundedCornerShape(24.dp)).padding(start = 24.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.widthIn(max = 280.dp)) {
@@ -1233,13 +1520,31 @@ private fun FullMap(ride: RideState, cam: RideCamera, before: Dp, after: Dp, onT
             }
         }
 
+        if (routesShown) RoutesPanel(ride, Modifier.align(Alignment.BottomEnd).padding(end = 88.dp).widthIn(max = 380.dp).heightIn(max = 260.dp)) { r ->
+            routesShown = false
+            keyboard?.hide()
+            cam.followAgain()
+            scope.launch { val said = ride.follow(r); ride.toast(said); ride.voice.announce(said) }
+        }
         Column(Modifier.align(Alignment.BottomEnd), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!cam.follow) RoundButton(Icons.Rounded.MyLocation, "Back to me", 60.dp, Ink, Bright) { cam.followAgain() }
+            RoundButton(Icons.Rounded.Route, "My routes", 60.dp, if (routesShown) Bright else Ink, if (routesShown) Ink else Bright) { routesShown = !routesShown }
+            RoundButton(
+                if (ride.recording) Icons.Rounded.Stop else Icons.Rounded.FiberManualRecord,
+                if (ride.recording) "Stop recording and save" else "Record this route", 60.dp, if (ride.recording) Rec else Ink, if (ride.recording) Bright else Rec,
+            ) {
+                scope.launch {
+                    val said = if (ride.recording) ride.stopRecording(null) else ride.record()
+                    if (said != null) { ride.toast(said); ride.voice.announce(said) }
+                    if (ride.justSaved != null && !ride.moving) routesShown = true // to give it a name
+                }
+            }
             RoundButton(Icons.Rounded.Mic, "Voice command", 72.dp, Bright, Ink, onTalk)
         }
+        val links = androidx.compose.ui.platform.LocalUriHandler.current
         Text(
-            "© OpenFreeMap © OpenMapTiles © OpenStreetMap", color = Soft, style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.align(Alignment.TopEnd).background(Ink.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+            "© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors (ODbL), routes by FOSSGIS. Fix the map", color = Soft, style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.align(Alignment.BottomStart).clickable { runCatching { links.openUri("https://www.openstreetmap.org/fixthemap") } }.background(Ink.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }
 }

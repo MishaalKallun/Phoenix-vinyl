@@ -77,7 +77,7 @@ fun ModernArt(art: Any?, corner: Dp, modifier: Modifier = Modifier) {
             ),
         contentAlignment = Alignment.Center,
     ) {
-        if (art != null) AsyncImage(art, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (art != null) AsyncImage(cover(art), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         else Icon(Icons.Rounded.MusicNote, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.fillMaxSize(0.32f))
         // a hairline edge, so light covers don't melt into a light background
         Box(Modifier.fillMaxSize().border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), shape))
@@ -113,7 +113,7 @@ fun ModernCover(art: Any?, playing: Boolean, modifier: Modifier = Modifier) {
         ) {
             if (canBlur && art != null) {
                 AsyncImage(
-                    art, null, contentScale = ContentScale.Crop,
+                    cover(art), null, contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(0.5f).blur(blurRadius, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded),
                 )
             } else {
@@ -167,7 +167,7 @@ fun ModernFace(
     Box(Modifier.fillMaxSize().background(Color(0xFF0B0B0D))) {
         if (art != null) {
             AsyncImage(
-                art, null, contentScale = ContentScale.Crop,
+                cover(art), null, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().then(if (canBlur) Modifier.blur(60.dp) else Modifier).graphicsLayer { alpha = 0.75f },
             )
         }

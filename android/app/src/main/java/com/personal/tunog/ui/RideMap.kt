@@ -29,6 +29,9 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -159,13 +162,19 @@ class RideCamera(private val glide: RideGlide) {
     }
 }
 
-/** The map itself, with what's left of the way ([way]) in blue. */
+private fun GeoJsonSource.draw(line: List<LatLon>) {
+    if (line.size < 2) setGeoJson(FeatureCollection.fromFeatures(ArrayList<Feature>()))
+    else setGeoJson(LineString.fromLngLats(line.map { Point.fromLngLat(it.lon, it.lat) }))
+}
+
+/** The map itself, with what's left of the way ([way]) in blue and the ride being recorded ([trail]) in red. */
 @Composable
-fun RideMap(cam: RideCamera, way: List<LatLon>, modifier: Modifier) {
+fun RideMap(cam: RideCamera, way: List<LatLon>, trail: List<LatLon>, modifier: Modifier) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var ready by remember { mutableStateOf<MapLibreMap?>(null) }
     var route by remember { mutableStateOf<GeoJsonSource?>(null) }
+    var ridden by remember { mutableStateOf<GeoJsonSource?>(null) }
     val view = remember {
         MapLibre.getInstance(context)
         val options = MapLibreMapOptions.createFromAttributes(context)
@@ -183,7 +192,19 @@ fun RideMap(cam: RideCamera, way: List<LatLon>, modifier: Modifier) {
                 m.addOnCameraMoveStartedListener { why ->
                     if (why == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE && cam.open) cam.follow = false
                 }
-                m.setStyle(Style.Builder().fromUri(MAP_STYLE)) { style -> route = style.getSourceAs("route") }
+                m.setStyle(Style.Builder().fromUri(MAP_STYLE)) { style ->
+                    val red = GeoJsonSource("trail")
+                    style.addSource(red)
+                    style.addLayerBelow(
+                        LineLayer("trail-line", "trail").withProperties(
+                            PropertyFactory.lineColor("#FF5A4F"), PropertyFactory.lineWidth(5f),
+                            PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                        ),
+                        "route-edge",
+                    )
+                    ridden = red
+                    route = style.getSourceAs("route")
+                }
                 cam.map = m
                 ready = m
             }
@@ -206,6 +227,7 @@ fun RideMap(cam: RideCamera, way: List<LatLon>, modifier: Modifier) {
             owner.lifecycle.removeObserver(watch)
             cam.map = null
             route = null
+            ridden = null
             if (resumed) view.onPause()
             if (started) view.onStop()
             view.onDestroy()
@@ -219,10 +241,7 @@ fun RideMap(cam: RideCamera, way: List<LatLon>, modifier: Modifier) {
             setTiltGesturesEnabled(false)
         }
     }
-    LaunchedEffect(route, way) {
-        val source = route ?: return@LaunchedEffect
-        if (way.size < 2) source.setGeoJson(FeatureCollection.fromFeatures(ArrayList<Feature>()))
-        else source.setGeoJson(LineString.fromLngLats(way.map { Point.fromLngLat(it.lon, it.lat) }))
-    }
+    LaunchedEffect(route, way) { route?.draw(way) }
+    LaunchedEffect(ridden, trail) { ridden?.draw(trail) }
     AndroidView({ view }, modifier)
 }

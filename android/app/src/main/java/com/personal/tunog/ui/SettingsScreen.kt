@@ -1,6 +1,5 @@
 package com.personal.tunog.ui
 
-import androidx.compose.material.icons.rounded.TwoWheeler
 import androidx.compose.material.icons.rounded.GraphicEq
 
 import androidx.compose.foundation.clickable
@@ -219,16 +218,33 @@ fun SettingsScreen() {
             )
         }
 
-        Section("Listening")
+        Section("Driving")
+        val vehicle by app.vehicle.collectAsStateWithLifecycle()
         androidx.compose.material3.ListItem(
             headlineContent = { Text("Driving mode") },
             supportingContent = {
-                Text("For riding with the phone on a stand: big controls, swipes for songs and volume, a GPS minimap, and voice commands through your helmet headset (hold the screen for 2 seconds).")
+                Text("For the road, with the phone on a stand: big controls, swipes for songs and volume, a GPS minimap, and voice commands through your headset or the phone (hold the screen for 2 seconds).")
             },
-            leadingContent = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.TwoWheeler, null) },
+            leadingContent = { androidx.compose.material3.Icon(vehicle.icon, null) },
             modifier = Modifier.clickable { app.riding.value = true },
             colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
         )
+        Sub("Your vehicle", first = true)
+        com.personal.tunog.riding.Vehicle.entries.forEach { v ->
+            androidx.compose.material3.ListItem(
+                headlineContent = { Text(v.title) },
+                supportingContent = { Text(v.about) },
+                leadingContent = { androidx.compose.material3.RadioButton(selected = vehicle == v, onClick = null) },
+                modifier = Modifier.clickable { app.setVehicle(v) },
+                colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+            )
+        }
+        Text(
+            "Directions keep to the roads your vehicle is allowed on. A change counts from the next route.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Section("Listening")
         ListeningSection()
 
         Section("Storage")
