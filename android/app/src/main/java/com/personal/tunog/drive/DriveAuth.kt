@@ -59,6 +59,7 @@ class DriveAuth(
     @Volatile private var accessToken: String? = null
     @Volatile private var expiresAt = 0L
     private var signInJob: Job? = null
+    @Volatile private var waiting: ServerSocket? = null
     private val lock = Any()
 
     val isConfigured: Boolean get() = BuildConfig.GOOGLE_CLIENT_ID.isNotBlank()
@@ -66,9 +67,11 @@ class DriveAuth(
     /** Opens Google sign-in in the browser and waits for the redirect. */
     fun startSignIn() {
         signInJob?.cancel()
+        runCatching { waiting?.close() } // cancelling alone doesn't end its wait
         signInJob = scope.launch(Dispatchers.IO) {
             try {
-                ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+                ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")).use { server ->
+                    waiting = server
                     server.soTimeout = 15 * 60 * 1000
                     val redirect = "http://127.0.0.1:${server.localPort}"
                     val verifier = randomString(64)
@@ -86,6 +89,7 @@ class DriveAuth(
                     )
                     _signIn.value = SignIn.Waiting
                     withContext(Dispatchers.Main) {
+                        SignInService.start(context)
                         context.startActivity(
                             Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
@@ -109,42 +113,31 @@ class DriveAuth(
                     }
                 }
                 _signIn.value = SignIn.Idle
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: SocketTimeoutException) {
+                if (signInJob !== coroutineContext[Job]) return@launch // started again meanwhile
                 _signIn.value = SignIn.Failed("Sign-in timed out. Try again.")
             } catch (e: Exception) {
+                if (signInJob !== coroutineContext[Job]) return@launch
                 Log.w(TAG, "sign-in failed", e)
                 _signIn.value = SignIn.Failed(e.message ?: e.toString())
+            } finally {
+                if (signInJob === coroutineContext[Job]) SignInService.stop(context)
             }
         }
     }
 
     /** Serves the loopback redirect; returns the authorization code. */
-    private fun awaitCode(server: ServerSocket, expectedState: String): String {
-        while (true) {
-            server.accept().use { sock ->
-                val requestLine = sock.getInputStream().bufferedReader().readLine() ?: return@use
-                val target = requestLine.split(' ').getOrNull(1) ?: "/"
-                val query = Uri.parse("http://localhost$target")
-                val code = query.getQueryParameter("code")
-                val error = query.getQueryParameter("error")
-                val ok = code != null && query.getQueryParameter("state") == expectedState
-                val body = when {
-                    ok -> page("Signed in", grantText)
-                    error != null -> page("Sign-in cancelled", "Google said: $error")
-                    else -> null
-                }
-                val out = sock.getOutputStream()
-                if (body == null) {
-                    out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
-                } else {
-                    val bytes = body.toByteArray()
-                    out.write("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
-                    out.write(bytes)
-                }
-                out.flush()
-                if (ok) return code!!
-                if (error != null) throw IOException("Google sign-in was cancelled ($error)")
-            }
+    private fun awaitCode(server: ServerSocket, expectedState: String): String = Loopback.await(server) { target ->
+        val query = Uri.parse("http://localhost$target")
+        val code = query.getQueryParameter("code")
+        val error = query.getQueryParameter("error")
+        when {
+            query.getQueryParameter("state") != expectedState -> Loopback.Answer(null)
+            code != null -> Loopback.Answer(page("Signed in", grantText), Result.success(code))
+            error != null -> Loopback.Answer(page("Sign-in cancelled", "Google said: $error"), Result.failure(IOException("Google sign-in was cancelled ($error)")))
+            else -> Loopback.Answer(null)
         }
     }
 
