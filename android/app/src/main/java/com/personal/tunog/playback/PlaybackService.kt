@@ -126,14 +126,17 @@ class PlaybackService : MediaSessionService() {
                     }
                 }
                 val cause = error.cause
-                if (cause !is HttpDataSource.InvalidResponseCodeException || retried401) return
+                if (cause !is HttpDataSource.InvalidResponseCodeException) return
                 val mediaId = player.currentMediaItem?.mediaId ?: return
+                // whatever happens next, a refused link is never used again: pressing play gets a new one
+                if (cause.responseCode == 403 && mediaId.startsWith("yt:")) app.youtube.invalidate(mediaId.removePrefix("yt:"))
+                if (retried401) return
                 val retry = when {
                     cause.responseCode == 401 && mediaId.startsWith("drive:") -> {
                         app.driveAuth.invalidate(); true
                     }
                     cause.responseCode == 403 && mediaId.startsWith("yt:") -> {
-                        app.youtube.invalidate(mediaId.removePrefix("yt:")); true // stream URL expired
+                        true // FreshLink has tried already; once more from the start
                     }
                     else -> false
                 }

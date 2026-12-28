@@ -48,7 +48,7 @@ object MediaSources {
     fun playback(app: TunogApp): DataSource.Factory {
         val recent = CacheDataSource.Factory()
             .setCache(app.mediaCache)
-            .setUpstreamDataSourceFactory(http())
+            .setUpstreamDataSourceFactory(FreshLink.Factory(app, http()))
             .setCacheKeyFactory { spec -> spec.key ?: spec.uri.toString() }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         val pinned = CacheDataSource.Factory()
@@ -66,7 +66,7 @@ object MediaSources {
     fun download(app: TunogApp): DataSource.Factory {
         val recent = CacheDataSource.Factory()
             .setCache(app.mediaCache)
-            .setUpstreamDataSourceFactory(http())
+            .setUpstreamDataSourceFactory(FreshLink.Factory(app, http()))
             .setCacheWriteDataSinkFactory(null)
             .setCacheKeyFactory { spec -> spec.key ?: spec.uri.toString() }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
@@ -74,10 +74,10 @@ object MediaSources {
     }
 
     /** YouTube video pictures: straight from the network, never stored in the music cache. */
-    fun video(app: TunogApp): DataSource.Factory = ResolvingDataSource.Factory(http()) { spec ->
+    fun video(app: TunogApp): DataSource.Factory = ResolvingDataSource.Factory(FreshLink.Factory(app, http())) { spec ->
         val id = spec.uri.schemeSpecificPart
         val url = runCatching { app.youtube.resolveVideo(id).url }.getOrDefault("https://offline.invalid/")
-        spec.buildUpon().setUri(Uri.parse(url)).build()
+        spec.buildUpon().setUri(Uri.parse(url)).setKey(FreshLink.VIDEO + id).build()
     }
 
     /** The real network request for a song (Drive or YouTube), for pre-downloading. */

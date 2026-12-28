@@ -143,7 +143,7 @@ class Prefetcher(private val app: TunogApp, private val scope: CoroutineScope) {
         val spec = MediaSources.resolveForPrefetch(app, DataSpec.Builder().setUri(uri).build()) ?: return
         val source = CacheDataSource.Factory()
             .setCache(app.mediaCache)
-            .setUpstreamDataSourceFactory(DefaultHttpDataSource.Factory().setUserAgent("Tunog/0.1").setAllowCrossProtocolRedirects(true))
+            .setUpstreamDataSourceFactory(FreshLink.Factory(app, DefaultHttpDataSource.Factory().setUserAgent("Tunog/0.1").setAllowCrossProtocolRedirects(true)))
             .setCacheKeyFactory { it.key ?: it.uri.toString() }
             .createDataSource()
         val w = CacheWriter(source, spec.buildUpon().setKey(key).build(), null, null)

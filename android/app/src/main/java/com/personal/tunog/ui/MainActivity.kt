@@ -238,7 +238,11 @@ class PlayerUi(val controller: MediaController) : Player.Listener {
         buffering = controller.playbackState == Player.STATE_BUFFERING
         error = controller.playerError?.let { e ->
             val m = e.cause?.message ?: e.message ?: e.errorCodeName
-            if (m.startsWith("Unexpected ")) "Couldn't read this song. Tap play to try again." else m
+            when {
+                m.startsWith("Unexpected ") -> "Couldn't read this song. Tap play to try again."
+                m == "Response code: 403" && controller.currentMediaItem?.mediaId?.startsWith("yt:") == true -> "YouTube refused this song. Tap play to try again."
+                else -> m
+            }
         }
     }
 

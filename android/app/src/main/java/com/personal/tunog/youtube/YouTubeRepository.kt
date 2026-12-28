@@ -159,6 +159,20 @@ class YouTubeRepository(private val scope: CoroutineScope) {
         return ResolvedAudio(best.content, label, System.currentTimeMillis(), versionOf(best.content)).also { resolved[id] = it }
     }
 
+    /** Blocking. A new link in place of [dead], unless someone else got one already. The same file if YouTube still has it. */
+    @Synchronized fun renewAudio(id: String, dead: String): ResolvedAudio {
+        resolved[id]?.let { if (it.url != dead) return it }
+        invalidate(id)
+        return resolveAudio(id, versionOf(dead))
+    }
+
+    /** Blocking. The same for the picture. */
+    @Synchronized fun renewVideo(id: String, dead: String): ResolvedAudio {
+        resolvedVideo[id]?.let { if (it.url != dead) return it }
+        invalidate(id)
+        return resolveVideo(id)
+    }
+
     fun invalidate(id: String) {
         resolved.remove(id)
         resolvedVideo.remove(id)
