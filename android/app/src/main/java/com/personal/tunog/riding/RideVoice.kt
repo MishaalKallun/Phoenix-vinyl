@@ -7,11 +7,13 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Bundle
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -90,19 +92,24 @@ class RideVoice(context: Context) {
         tone.release()
     }
 
-    private suspend fun recognise(onLevel: (Float) -> Unit, onPartial: (String) -> Unit): List<String>? = withTimeoutOrNull(15_000) {
-        suspendCancellableCoroutine { cont ->
-            val sr = SpeechRecognizer.createSpeechRecognizer(ctx)
-            fun finish(r: List<String>?) {
-                if (cont.isActive) cont.resume(r)
-                runCatching { sr.destroy() }
-            }
+    /**
+     * Android's recogniser waits for silence, which never comes over an engine, so [DoneTalking]
+     * tells it when to stop. If it then has no answer of its own, the words heard so far are used.
+     */
+    private suspend fun recognise(onLevel: (Float) -> Unit, onPartial: (String) -> Unit): List<String>? {
+        val sr = SpeechRecognizer.createSpeechRecognizer(ctx)
+        val answer = CompletableDeferred<List<String>?>()
+        val talk = DoneTalking(SystemClock.elapsedRealtime())
+        fun words(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.filter { it.isNotBlank() }?.ifEmpty { null }
+        try {
             sr.setRecognitionListener(object : RecognitionListener {
-                override fun onResults(b: Bundle?) = finish(b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.filter { it.isNotBlank() }?.ifEmpty { null })
+                override fun onResults(b: Bundle?) { answer.complete(words(b)) }
                 override fun onPartialResults(b: Bundle?) {
-                    b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let(onPartial)
+                    val w = words(b)?.first() ?: return
+                    talk.heard(w, SystemClock.elapsedRealtime())
+                    onPartial(w)
                 }
-                override fun onError(error: Int) = finish(null)
+                override fun onError(error: Int) { answer.complete(null) }
                 override fun onReadyForSpeech(params: Bundle?) {}
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) = onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) // about -2 to 10
@@ -116,7 +123,12 @@ class RideVoice(context: Context) {
                 .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx.packageName)
             sr.startListening(intent)
-            cont.invokeOnCancellation { runCatching { sr.destroy() } }
+            while (!answer.isCompleted && !talk.isDone(SystemClock.elapsedRealtime())) withTimeoutOrNull(100) { answer.await() }
+            if (!answer.isCompleted && talk.words != null) sr.stopListening() // it answers with its best guesses
+            val best = if (answer.isCompleted || talk.words != null) withTimeoutOrNull(2_500) { answer.await() } else null
+            return best ?: talk.words?.let { listOf(it) }
+        } finally {
+            runCatching { sr.destroy() }
         }
     }
 
